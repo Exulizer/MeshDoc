@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+
+  <title>Fix Non-Manifold STL Files: Causes, Detection &amp; Repair | MeshDoc</title>
+  <meta name="title" content="Fix Non-Manifold STL Files: Causes, Detection &amp; Repair | MeshDoc">
+  <meta name="description" content="What does non-manifold mean in an STL file? Causes, how to spot it in Bambu Studio, OrcaSlicer, PrusaSlicer &amp; Cura, and how to repair it free, locally in your browser.">
+  <meta name="author" content="Svender3D">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <link rel="canonical" href="https://www.meshdoc.de/en/non-manifold-stl.html">
+  <link rel="alternate" hreflang="de" href="https://www.meshdoc.de/wissen/non-manifold-stl.html">
+  <link rel="alternate" hreflang="en" href="https://www.meshdoc.de/en/non-manifold-stl.html">
+  <link rel="alternate" hreflang="x-default" href="https://www.meshdoc.de/wissen/non-manifold-stl.html">
+
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
+  <link rel="shortcut icon" href="/favicon.ico">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <meta name="theme-color" content="#1a1a1a">
+
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://www.meshdoc.de/en/non-manifold-stl.html">
+  <meta property="og:site_name" content="MeshDoc by Svender3D">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="Fix Non-Manifold STL Files: Causes, Detection &amp; Repair | MeshDoc">
+  <meta property="og:description" content="Guide to non-manifold errors in 3D printing: what they are, where they come from, how to detect them and how to repair broken STL files right in your browser.">
+  <meta property="og:image" content="https://www.meshdoc.de/og-image.jpg">
+  <meta property="og:image:alt" content="MeshDoc">
+  <meta property="twitter:card" content="summary_large_image">
+  <meta property="twitter:title" content="Fix Non-Manifold STL Files: Causes, Detection &amp; Repair | MeshDoc">
+  <meta property="twitter:description" content="Guide to non-manifold errors in 3D printing: what they are, where they come from, how to detect them and how to repair broken STL files right in your browser.">
+  <meta property="twitter:image" content="https://www.meshdoc.de/og-image.jpg">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "@id": "https://www.meshdoc.de/en/non-manifold-stl.html#article",
+        "headline": "Non-Manifold Geometry in 3D Printing: Causes, Detection and Repair",
+        "description": "Guide to diagnosing and repairing non-manifold edges, T-junctions and open holes in STL files.",
+        "inLanguage": "en",
+        "author": {
+          "@type": "Organization",
+          "name": "Svender3D",
+          "url": "https://svender3d.de"
+        },
+        "publisher": {
+          "@type": "Organization",
+          "name": "Svender3D",
+          "url": "https://svender3d.de"
+        },
+        "datePublished": "2026-10-01",
+        "dateModified": "2026-10-18",
+        "mainEntityOfPage": "https://www.meshdoc.de/en/non-manifold-stl.html",
+        "image": "https://www.meshdoc.de/og-image.jpg"
+      },
+      {
+        "@type": "BreadcrumbList",
+        "@id": "https://www.meshdoc.de/en/non-manifold-stl.html#breadcrumb",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "MeshDoc",
+            "item": "https://www.meshdoc.de/en/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Fix non-manifold STL"
+          }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://www.meshdoc.de/en/non-manifold-stl.html#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Why can’t slicers reliably print non-manifold models?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "For every layer, slicers decide from the walls what is inside and what is outside. With edges shared by more than two faces, holes or inverted normals, that assignment breaks down. The result is missing walls, wrong infill or unusable toolpaths."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does MeshDoc repair non-manifold edges?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "MeshDoc welds close vertices, removes duplicate and degenerate triangles, closes open holes, orients all normals outward and then checks that every edge belongs to exactly two triangles. Everything runs locally in your browser."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I also fix non-manifold errors in Blender or Fusion 360?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. In Blender the 3D-Print Toolbox helps, in Fusion 360 the mesh repair workspace. MeshDoc is the quicker option if you only want to repair rather than model, and the file does not need to be uploaded."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does automatic repair change my model’s dimensions?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Existing boundary points stay in place; only cap faces are added, duplicates removed and normals aligned. Hole spacing and functional dimensions do not change."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What is the difference between “manifold” and “watertight”?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "In 3D printing the two terms are used almost interchangeably. Watertight means the shell has no holes. Manifold is stricter: additionally no edge may belong to more than two faces, and there must be no point contacts."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Do I have to upload my file to repair it?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. MeshDoc follows a zero-upload principle. Analysis and repair run entirely in your browser’s memory; the file is never sent to a server."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg-main: #0a0d14;
+      --bg-card: #121824;
+      --bg-card-subtle: #161f30;
+      --border-subtle: #1e293b;
+      --border-default: #2a374f;
+      --text-primary: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --accent-cyan: #38bdf8;
+      --accent-cyan-hover: #0ea5e9;
+      --accent-cyan-bg: rgba(56, 189, 248, 0.12);
+      --status-success: #22c55e;
+      --status-warning: #f59e0b;
+      --status-error: #ef4444;
+      --font-sans:'Archivo',system-ui, -apple-system, sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+    }
+    [data-theme="light"] {
+      --bg-main: #f8fafc;
+      --bg-card: #ffffff;
+      --bg-card-subtle: #f1f5f9;
+      --border-subtle: #e2e8f0;
+      --border-default: #cbd5e1;
+      --text-primary: #0f172a;
+      --text-secondary: #1e293b;
+      --text-muted: #475569;
+      --accent-cyan: #0284c7;
+      --accent-cyan-hover: #0369a1;
+      --accent-cyan-bg: rgba(2, 132, 199, 0.1);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background-color: var(--bg-main);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 15px;
+      line-height: 1.7;
+      padding: 20px;
+    }
+    .article-container {
+      max-width: 860px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    .article-header {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 20px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+    .brand-link {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--text-primary);
+      font-weight: 700;
+      font-size: 1.1rem;
+    }
+    .btn-cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 18px;
+      background: linear-gradient(135deg, var(--accent-cyan), #3b82f6);
+      color: #fff;
+      font-weight: 600;
+      border-radius: 8px;
+      text-decoration: none;
+      font-size: 0.88rem;
+      transition: opacity 0.2s ease;
+    }
+    .btn-cta:hover { opacity: 0.9; }
+    .article-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      padding: 32px;
+    }
+    .breadcrumbs {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      margin-bottom: 16px;
+    }
+    .breadcrumbs a { color: var(--accent-cyan); text-decoration: none; }
+    h1 {
+      font-size: 1.8rem;
+      line-height: 1.3;
+      margin-bottom: 16px;
+      color:var(--text-primary);
+    }
+    [data-theme="light"] h1 {
+      color:var(--text-primary);
+    }
+    h2 { font-size: 1.35rem; margin: 28px 0 12px 0; color: var(--accent-cyan); }
+    h3 { font-size: 1.05rem; margin: 18px 0 8px 0; color: var(--text-primary); }
+    p { margin-bottom: 16px; color: var(--text-secondary); }
+    ul, ol { margin-left: 20px; margin-bottom: 16px; color: var(--text-secondary); }
+    li { margin-bottom: 8px; }
+    .callout {
+      background: var(--bg-card-subtle);
+      border-left: 4px solid var(--accent-cyan);
+      padding: 16px 20px;
+      border-radius: 0 8px 8px 0;
+      margin: 20px 0;
+    }
+    .callout strong { color: var(--text-primary); }
+    .diagram-box {
+      background: var(--bg-card-subtle);
+      border: 1px solid var(--border-default);
+      border-radius: 8px;
+      padding: 12px;
+      margin: 20px 0;
+    }
+    .diagram-box svg { display: block; width: 100%; height: auto; }
+    .dg-line { stroke: var(--text-secondary); stroke-width: 3; stroke-linecap: round; }
+    .dg-bad { stroke: var(--status-error); stroke-width: 3; stroke-linecap: round; }
+    .dg-dot { fill: var(--accent-cyan); }
+    .dg-txt { fill: var(--text-secondary); font: 600 13px var(--font-sans); text-anchor: middle; }
+    .toc { background: var(--bg-card-subtle); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 14px 18px; margin: 20px 0; }
+    .toc strong { display: block; margin-bottom: 6px; color: var(--text-primary); }
+    .toc ol { margin: 0 0 0 18px; }
+    .toc li { margin-bottom: 4px; }
+    .toc a, .article-card a { color: var(--accent-cyan); }
+    .btn-cta, .brand-link { color: #fff; }
+    .brand-link { color: var(--text-primary); }
+    .related-guides ul { list-style: none; margin: 8px 0 0 0; }
+    @media (max-width: 600px) {
+      body { padding: 12px; }
+      .article-card { padding: 20px 16px; }
+      h1 { font-size: 1.4rem; }
+      h2 { font-size: 1.2rem; }
+      .article-header { padding: 14px 16px; }
+    }
+    .faq-box details {
+      background: var(--bg-card-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 14px 18px;
+      margin-bottom: 12px;
+    }
+    .faq-box summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .faq-box p { margin-top: 10px; margin-bottom: 0; }
+    .article-footer {
+      text-align: center;
+      padding: 24px;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+    .article-footer a { color: var(--accent-cyan); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="article-container">
+    <header class="article-header">
+      <a href="https://www.meshdoc.de/en/" class="brand-link">
+        <svg viewBox="0 0 32 32" width="24" height="24" fill="none" aria-hidden="true">
+          <polygon points="16,2 29,9.5 29,22.5 16,30 3,22.5 3,9.5" stroke="#38bdf8" stroke-width="2" stroke-linejoin="round" fill="rgba(56, 189, 248, 0.12)" />
+          <path d="M14 10h4v3h3v4h-3v3h-4v-3h-3v-4h3v-3z" fill="#22c55e" stroke="#38bdf8" stroke-width="1" />
+        </svg>
+        <span>MeshDoc</span>
+      </a>
+      <a href="https://www.meshdoc.de/en/" class="btn-cta">⚡ Open the repair tool</a>
+    </header>
+
+    <main class="article-card">
+      <nav class="breadcrumbs" aria-label="Breadcrumb">
+        <a href="https://www.meshdoc.de/en/">Home</a> &gt; <span>Knowledge</span> &gt; <span>Fix non-manifold STL</span>
+      </nav>
+      <h1>Non-Manifold in 3D Printing: Causes, Detection and Repair of STL Files</h1>
+      
+<p>Anyone who prepares 3D prints regularly knows the slicer warning: <em>“Non-manifold edges detected”</em> (Bambu Studio / OrcaSlicer), or a message that the model is not watertight or has errors. Behind the term <strong>non-manifold</strong> is a very specific geometric property, and it can usually be fixed in a few seconds.</p>
+<div class="callout"><strong>Short definition:</strong> A 3D body is <em>manifold</em> (watertight) when its surface forms a closed, unambiguous boundary between <strong>inside</strong> (material) and <strong>outside</strong> (air). Technically: every edge belongs to exactly two triangles, and all triangles consistently face outward. If a model breaks one of these rules, it is <em>non-manifold</em>.</div>
+<div class="callout"><strong>Quick fix:</strong> Drop the file into <a href="https://www.meshdoc.de/en/">MeshDoc</a>, run <em>Auto-Repair</em>, export as STL or 3MF. Your file never leaves your browser.</div>
+      <nav class="toc" aria-label="Contents"><strong>Contents</strong><ol><li><a href="#types">The typical non-manifold error types</a></li><li><a href="#slicer">Why slicers fail on non-manifold meshes</a></li><li><a href="#causes">Where non-manifold errors come from</a></li><li><a href="#detect">How to detect non-manifold errors</a></li><li><a href="#ways">Repair options compared</a></li><li><a href="#meshdoc">How MeshDoc repairs non-manifold errors</a></li><li><a href="#limits">Where automatic repair reaches its limits</a></li><li><a href="#faq">FAQ</a></li></ol></nav>
+      <h2 id="types">The typical non-manifold error types</h2>
+<h3>1. Open edges (holes, naked edges)</h3>
+<p>An edge belongs to only a single triangle. The shell has a hole or an open seam, and the slicer cannot form a closed polygon for the layer at that spot.</p>
+<h3>2. Edges shared by too many faces (Y-edges, T-junctions)</h3>
+<p>Three or more triangles share one edge, for example when two bodies touch in CAD but were never merged with a boolean union.</p>
+<div class="diagram-box" role="img" aria-label="Comparison of a valid edge with two faces and an invalid edge with three faces"><svg viewBox="0 0 520 170" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+<line class="dg-line" x1="30" y1="95" x2="130" y2="95"/><line class="dg-line" x1="130" y1="95" x2="230" y2="95"/><circle class="dg-dot" cx="130" cy="95" r="7"/>
+<text class="dg-txt" x="130" y="145">Manifold: 2 faces per edge</text>
+<line class="dg-line" x1="290" y1="95" x2="390" y2="95"/><line class="dg-line" x1="390" y1="95" x2="490" y2="95"/><line class="dg-bad" x1="390" y1="95" x2="390" y2="25"/><circle class="dg-dot" cx="390" cy="95" r="7"/>
+<text class="dg-txt" x="390" y="145">Non-manifold: 3 faces on one edge</text></svg></div>
+<h3>3. Point contacts (bowtie, hourglass)</h3>
+<p>Two volumes touch at exactly one vertex. There is no continuous material path, and the contact has zero thickness.</p>
+<h3>4. Inverted normals</h3>
+<p>Face normals point inward instead of outward. The slicer treats the outside as hollow and flips walls or infill, which leads to missing perimeters.</p>
+<h3>5. Internal faces and self-intersections</h3>
+<p>Triangles lie inside the body or pierce their own shell, for example when several parts were simply stacked overlapping. The volume is then ambiguous, even if each edge has two triangles.</p><h2 id="slicer">Why slicers fail on non-manifold meshes</h2>
+<p>To compute G-code, the slicer cuts the mesh into layers of roughly 0.1 to 0.3 mm. On every layer it has to decide what is inside and what is outside, roughly via a point-in-polygon test:</p>
+<ul>
+<li>A ray is cast through the cross-section.</li>
+<li>Every crossing of a wall toggles between <em>outside</em> and <em>inside</em>.</li>
+<li>At an edge with three faces or at a hole, the count no longer adds up, and the slicer cannot tell whether to place material.</li>
+</ul>
+<p><strong>The result:</strong> missing perimeters, holes in outer walls, skipped infill, floating toolpaths or entirely wrong layers. Some slicers silently repair small errors; with bigger problems the result is still unreliable.</p><h2 id="causes">Where non-manifold errors come from</h2>
+<ul>
+<li><strong>CAD export with coarse tolerance:</strong> Converting surfaces to triangles creates gaps and T-junctions, especially on complex curves.</li>
+<li><strong>Boolean operations:</strong> Unions, cuts and intersections that narrowly fail leave duplicate or internal faces.</li>
+<li><strong>Assembled parts:</strong> Bodies that were only placed next to or overlapping each other, not merged.</li>
+<li><strong>Sculpting and decimation:</strong> Aggressive triangle reduction can collapse faces and create zero-area triangles.</li>
+<li><strong>3D scans:</strong> Noise, gaps and artefacts produce holes and internal faces.</li>
+<li><strong>Surfaces without volume:</strong> Single surfaces that exist in CAD as a sheet instead of a solid body cannot be printed as a body.</li>
+</ul><h2 id="detect">How to detect non-manifold errors</h2>
+<ul>
+<li><strong>Bambu Studio / OrcaSlicer:</strong> Depending on the version, a warning on the object tells you errors were found or repaired, or reports open or non-manifold edges.</li>
+<li><strong>PrusaSlicer:</strong> Shows a warning icon on the object and reports automatically repaired errors such as degenerate facets or fixed edges.</li>
+<li><strong>Cura:</strong> Warns less clearly. Often the only hint is a broken layer preview, such as holes in walls or missing faces.</li>
+<li><strong>In the layer preview:</strong> Missing walls, oddly filled areas or toolpaths into empty space also point to broken geometry.</li>
+<li><strong>In MeshDoc:</strong> The diagnosis counts open edges, non-manifold edges, inverted normals and separate shells and highlights the problem spots in the 3D viewer.</li>
+</ul>
+<p>The exact messages differ by program and version. What matters is that you inspect the model on any such warning before risking hours of filament.</p><h2 id="ways">Repair options compared</h2>
+<ul>
+<li><strong>Automatic repair in the slicer:</strong> Convenient and often enough for small errors. But you have little control and cannot see what was changed.</li>
+<li><strong>Blender with the 3D-Print Toolbox:</strong> Very powerful. You can select non-manifold elements and fix them precisely, but it takes some learning.</li>
+<li><strong>Fusion 360 (mesh repair):</strong> Good if you already work in Fusion. Heavyweight for pure repair.</li>
+<li><strong>Fix it at the source:</strong> If the origin is a CAD model, a clean re-export (finer tolerance, merged bodies, solids instead of surfaces) is usually the best solution.</li>
+<li><strong>MeshDoc:</strong> Right in the browser, no install, no upload. Repair is one click, and the diagnosis shows before and after.</li>
+</ul><h2 id="meshdoc">How MeshDoc repairs non-manifold errors</h2>
+<p>MeshDoc repairs in several steps, directly in your browser’s memory:</p>
+<ol>
+<li><strong>Vertex welding:</strong> Duplicate and extremely close vertices (tolerance about 10⁻⁴ mm) are welded.</li>
+<li><strong>Deduplication:</strong> Identical overlapping triangles and zero-area faces are removed.</li>
+<li><strong>Closing holes:</strong> Open boundary loops are sealed with matching triangles. Optionally the fill can be smoothed so it blends into curved surfaces.</li>
+<li><strong>Unifying normals:</strong> All triangles get one consistent winding and are oriented outward based on the overall volume.</li>
+<li><strong>Verification:</strong> An edge map checks that every edge belongs to exactly two triangles.</li>
+</ol>
+<p>You can also check wall thickness and self-intersections before exporting.</p><h2 id="limits">Where automatic repair reaches its limits</h2>
+<ul>
+<li><strong>Open CAD surfaces:</strong> If the model is only surfaces without volume, no repair can guess what should be inside. Export a solid body from CAD.</li>
+<li><strong>Very large holes or scan noise:</strong> Closing works, but the shape inside the hole is an assumption. Check the result in the viewer.</li>
+<li><strong>Overlapping bodies:</strong> Parts that penetrate each other should be merged in CAD or Blender before export, or deliberately kept as separate parts.</li>
+</ul>
+<div class="callout"><strong>Tip:</strong> Before exporting, check for watertightness, a single shell (or the intended number of parts) and plausible dimensions. That prevents most failed prints.</div>
+      <div style="text-align: center; margin: 32px 0;">
+        <a href="https://www.meshdoc.de/en/" class="btn-cta" style="padding: 12px 28px; font-size: 1rem; color:#fff;">🚀 Check &amp; repair your STL file now</a>
+      </div>
+      <h2 id="faq">Frequently asked questions (FAQ)</h2>
+      <div class="faq-box"><details><summary>Why can’t slicers reliably print non-manifold models?</summary><p>For every layer, slicers decide from the walls what is inside and what is outside. With edges shared by more than two faces, holes or inverted normals, that assignment breaks down. The result is missing walls, wrong infill or unusable toolpaths.</p></details><details><summary>How does MeshDoc repair non-manifold edges?</summary><p>MeshDoc welds close vertices, removes duplicate and degenerate triangles, closes open holes, orients all normals outward and then checks that every edge belongs to exactly two triangles. Everything runs locally in your browser.</p></details><details><summary>Can I also fix non-manifold errors in Blender or Fusion 360?</summary><p>Yes. In Blender the 3D-Print Toolbox helps, in Fusion 360 the mesh repair workspace. MeshDoc is the quicker option if you only want to repair rather than model, and the file does not need to be uploaded.</p></details><details><summary>Does automatic repair change my model’s dimensions?</summary><p>No. Existing boundary points stay in place; only cap faces are added, duplicates removed and normals aligned. Hole spacing and functional dimensions do not change.</p></details><details><summary>What is the difference between “manifold” and “watertight”?</summary><p>In 3D printing the two terms are used almost interchangeably. Watertight means the shell has no holes. Manifold is stricter: additionally no edge may belong to more than two faces, and there must be no point contacts.</p></details><details><summary>Do I have to upload my file to repair it?</summary><p>No. MeshDoc follows a zero-upload principle. Analysis and repair run entirely in your browser’s memory; the file is never sent to a server.</p></details></div>
+      <div class="related-guides"><p><strong>Read next:</strong></p><ul><li><a href="/wissen/stl-vs-3mf.html">STL vs. 3MF: which format is better? (German)</a></li><li><a href="https://www.meshdoc.de/en/">Check your model in the MeshDoc tool</a></li></ul></div>
+    </main>
+
+    <footer class="article-footer">
+      <p>&copy; 2026 Svender3D &bull; MeshDoc &bull; <a href="https://www.meshdoc.de/en/">Back to the main page</a> &bull; <a href="/wissen/non-manifold-stl.html" hreflang="de" lang="de">Deutsche Version</a> &bull; <a href="/impressum.html">Legal notice (DE)</a> &bull; <a href="/datenschutz.html">Privacy (DE)</a></p>
+    </footer>
+  </div>
+</body>
+</html>

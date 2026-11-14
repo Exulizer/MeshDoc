@@ -1,6 +1,6 @@
 # MeshDoc 🩺 3D Print Mesh Repair & Analyzer
 
-[![Version](https://img.shields.io/badge/version-1.6.0-blue.svg?style=flat-square)](https://github.com/Exulizer/MeshDoc)
+[![Version](https://img.shields.io/badge/version-2.0.0-blue.svg?style=flat-square)](https://github.com/Exulizer/MeshDoc)
 [![License: Custom](https://img.shields.io/badge/License-Source--Available-yellow.svg?style=flat-square)](LICENSE)
 [![Zero-Upload](https://img.shields.io/badge/Privacy-100%25%20Zero--Upload-emerald.svg?style=flat-square)](https://www.meshdoc.de/)
 [![Theme: Dark%20%2F%20Light](https://img.shields.io/badge/Theme-Dark%20%2F%20Light-blueviolet.svg?style=flat-square)](https://www.meshdoc.de/)
@@ -19,6 +19,13 @@
 ---
 
 ## ✨ Features & Capabilities
+
+### ✂️ Split & Join Mode (v2.0, Early Alpha)
+* **Cut large models** to fit a small print bed: planes in any angle, automatic suggestions, hand-placed cuts.
+* **Exact cuts:** every straight plane snaps onto the nearest wall face (within 0.15 mm), so the printed parts have no step at the seam. Click a face in the 3D view and the cut plane lies exactly on it.
+* **Corner joint (new):** fingers or dovetails reach into both walls of a 90° corner, flush with the outer faces and printable without overhangs. Live section view, fit test and an "L corner" sample.
+* **More joints:** dowels, heat inserts, pegs and holes, lap joint, tongue and groove, snap, dovetail (Zinkung) with an adjustable relief notch.
+* Everything runs in the browser (Manifold WASM), nothing is uploaded.
 
 ### 1. 🌓 Dual Dark & Light Mode Theme Engine (v1.6)
 * **Zero-FOUC Theme Switcher:** Instant theme initialization before DOM render prevents any blinding white or dark flashes.

@@ -1,4 +1,7 @@
+import { quantizeIds } from './qweld.js?v=2.0.0';
 import * as THREE from 'three';
+import { fillHoles, triangleKey } from './holefill.js?v=2.0.0';
+import { resolveNonManifold, orientConsistent } from './nonmanifold.js?v=2.0.0';
 
 export class MeshRepairer {
   /**
@@ -27,41 +30,70 @@ export class MeshRepairer {
     };
 
     let repaired = geometry.clone();
+    let filledHoles = [];
+    let openHoles = [];
+    const patchKeys = new Set();
 
     // Multi-pass iterative repair to handle cascaded multi-body defects
-    const passes = 2;
+    const passes = 3;   // the third pass cleans up what the hole patches of the second one touch
     for (let pass = 0; pass < passes; pass++) {
       checkAbortOrTimeout();
-      if (onProgress) onProgress(`pass_${pass + 1}_weld`, 15 + pass * 35);
+      if (onProgress) onProgress(`pass_${pass + 1}_weld`, 5 + pass * 20);
       await new Promise(r => setTimeout(r, 0));
 
       // 1. Spatial vertex welding
-      repaired = this.weldVertices(repaired, options.weldTolerance || 1e-4);
+      repaired = this.weldVertices(repaired, options.weldTolerance ?? 1e-4);
       checkAbortOrTimeout();
 
       // 2. Remove degenerate & duplicate triangles
       repaired = this.removeDegenerates(repaired);
+      repaired = this.fixNonManifold(repaired);   // before the duplicate removal: back-to-back wall pairs must disappear as pairs
       repaired = this.removeDuplicateFaces(repaired);
       checkAbortOrTimeout();
 
-      // 3. Close open boundary loops (Ear-Clipping)
+      // 3. Close open boundary loops (flat lid or curvature-following patch)
       if (options.closeHoles) {
-        if (onProgress) onProgress(`pass_${pass + 1}_holes`, 30 + pass * 35);
+        if (onProgress) onProgress(`pass_${pass + 1}_holes`, 15 + pass * 20);
         await new Promise(r => setTimeout(r, 0));
-        repaired = this.closeHoles(repaired, checkAbortOrTimeout);
+        const filled = this.closeHolesDetailed(repaired, checkAbortOrTimeout, options);
+        repaired = filled.geometry;
+        for (const k of filled.patchKeys) patchKeys.add(k);
+        filledHoles = filledHoles.concat(filled.holes.filter((h) => h.status === 'filled'));
+        openHoles = filled.holes.filter((h) => h.status !== 'filled'); // only the last pass counts for what is still open
+        if (!filled.holes.some((h) => h.status === 'filled')) break; // nothing was patched: another pass would do exactly the same work again
+      } else break;
+    }
+
+    // 3b. Leftovers: stretches of open edges that are no clean loop (two sheets lying on each other with the same orientation).
+    // Drop the smaller one of such face pairs and close the gaps again; a few rounds are enough.
+    if (options.closeHoles) {
+      let lastDropped = Infinity;
+      for (let round = 0; round < 6 && repaired.index; round++) {
+        checkAbortOrTimeout();
+        if (onProgress) onProgress('pass_3_holes', 65);
+        await new Promise(r => setTimeout(r, 0));
+        const cleaned = this.dropSameDirectionFaces(repaired);
+        if (!cleaned.dropped || (round >= 2 && cleaned.dropped >= lastDropped)) break;   // nothing left, or the same flaps come back every round
+        lastDropped = cleaned.dropped;
+        const filled = this.closeHolesDetailed(cleaned.geometry, checkAbortOrTimeout, options);
+        repaired = filled.geometry;
+        for (const k of filled.patchKeys) patchKeys.add(k);
+        filledHoles = filledHoles.concat(filled.holes.filter((h) => h.status === 'filled'));
+        openHoles = filled.holes.filter((h) => h.status !== 'filled');
       }
     }
 
     // 4. Orient normals consistently and outward using BFS
     if (options.fixNormals) {
       checkAbortOrTimeout();
-      if (onProgress) onProgress('normals', 85);
+      if (onProgress) onProgress('normals', 78);
       await new Promise(r => setTimeout(r, 0));
       repaired = this.orientNormalsOutward(repaired, checkAbortOrTimeout);
+      repaired = this.orientEdgeConsistent(repaired);
     }
 
     checkAbortOrTimeout();
-    if (onProgress) onProgress('finalize', 95);
+    if (onProgress) onProgress('finalize', 92);
     await new Promise(r => setTimeout(r, 0));
 
     // 5. Convert to clean non-indexed geometry with crisp, razor-sharp face normals
@@ -69,32 +101,90 @@ export class MeshRepairer {
     repaired.computeVertexNormals();
     repaired.computeBoundingBox();
     repaired.computeBoundingSphere();
+    // Triangles that belong to filled patches (for the viewer overlay). Kept as a plain property, not in userData,
+    // because BufferGeometry.clone() would JSON-copy a large array.
+    if (patchKeys.size) {
+      const pos = repaired.getAttribute('position').array;
+      const idxList = [];
+      for (let t = 0; t < pos.length / 9; t++) {
+        if (patchKeys.has(triangleKey(pos, 3 * t, 3 * t + 1, 3 * t + 2))) idxList.push(3 * t, 3 * t + 1, 3 * t + 2);
+      }
+      repaired.patchVertexIndex = idxList.length ? Uint32Array.from(idxList) : null;
+    } else {
+      repaired.patchVertexIndex = null;
+    }
+    // Per-hole report: everything that was filled plus whatever is still open after the last pass (consumed by the UI)
+    repaired.userData.holeReport = filledHoles.concat(openHoles).map((h) => ({ ...h, boundaryVertices: undefined }));
 
     return repaired;
   }
 
-  /**
-   * Synchronous fallback Auto-Repair
-   */
-  static autoRepair(geometry, options = { closeHoles: true, fixNormals: true, weldTolerance: 1e-4 }) {
-    let repaired = geometry.clone();
-    const passes = 2;
-    for (let pass = 0; pass < passes; pass++) {
-      repaired = this.weldVertices(repaired, options.weldTolerance || 1e-4);
-      repaired = this.removeDegenerates(repaired);
-      repaired = this.removeDuplicateFaces(repaired);
-      if (options.closeHoles) {
-        repaired = this.closeHoles(repaired);
+  /** Vertices are identified like the analyzer does (rounded to 0.1 µm). Where several faces run the same way along an edge,
+   *  or more than two faces share an edge, the biggest ones stay and the rest is dropped. Returns an indexed, welded geometry. */
+  static dropSameDirectionFaces(geometry) {
+    const idx = geometry.index.array, pos = geometry.getAttribute('position').array;
+    const q = quantizeIds(pos);
+    const nU = q.count, nT = idx.length / 3;
+    const tri = new Int32Array(idx.length);
+    for (let i = 0; i < idx.length; i++) tri[i] = q.ids[idx[i]];
+    const area = (f) => {
+      const a = 3 * q.rep[tri[3 * f]], b = 3 * q.rep[tri[3 * f + 1]], c = 3 * q.rep[tri[3 * f + 2]];
+      const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2], vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2];
+      return Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+    };
+    const drop = new Uint8Array(nT);
+    let dropped = 0;
+    const kill = (f) => { if (!drop[f]) { drop[f] = 1; dropped++; } };
+    // collapsed triangles are no surface
+    for (let f = 0; f < nT; f++) if (tri[3 * f] === tri[3 * f + 1] || tri[3 * f + 1] === tri[3 * f + 2] || tri[3 * f] === tri[3 * f + 2]) kill(f);
+    // same direction twice on an edge
+    const group = (keyOf, limit) => {
+      const entries = [];
+      for (let f = 0; f < nT; f++) { if (drop[f]) continue; for (let k = 0; k < 3; k++) entries.push(keyOf(tri[3 * f + k], tri[3 * f + (k + 1) % 3]), f); }
+      const order = new Float64Array(entries.length / 2), fac = new Int32Array(entries.length / 2);
+      for (let i = 0; i < order.length; i++) { order[i] = entries[2 * i]; fac[i] = entries[2 * i + 1]; }
+      const ix = Uint32Array.from({ length: order.length }, (_, i) => i).sort((x, y) => order[x] - order[y]);
+      for (let i = 0; i < ix.length;) {
+        let j = i + 1; while (j < ix.length && order[ix[j]] === order[ix[i]]) j++;
+        if (j - i > limit) { const l = []; for (let m = i; m < j; m++) l.push(fac[ix[m]]); l.sort((x, y) => area(y) - area(x)); for (let m = limit; m < l.length; m++) kill(l[m]); }
+        i = j;
       }
-    }
-    if (options.fixNormals) {
-      repaired = this.orientNormalsOutward(repaired);
-    }
-    repaired = repaired.toNonIndexed();
-    repaired.computeVertexNormals();
-    repaired.computeBoundingBox();
-    repaired.computeBoundingSphere();
-    return repaired;
+    };
+    group((a, b) => a * nU + b, 1);
+    group((a, b) => (a < b ? a : b) * nU + (a < b ? b : a), 2);
+    const keep = new Uint32Array((nT - dropped) * 3); let o = 0;
+    for (let f = 0; f < nT; f++) if (!drop[f]) { keep[o++] = tri[3 * f]; keep[o++] = tri[3 * f + 1]; keep[o++] = tri[3 * f + 2]; }
+    const P = new Float32Array(nU * 3);
+    for (let u = 0; u < nU; u++) { P[3 * u] = pos[3 * q.rep[u]]; P[3 * u + 1] = pos[3 * q.rep[u] + 1]; P[3 * u + 2] = pos[3 * q.rep[u] + 2]; }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    g.setIndex(new THREE.BufferAttribute(keep, 1));
+    return { geometry: g, dropped };
+  }
+
+  static orientEdgeConsistent(geometry) {
+    if (!geometry.index) return geometry;
+    const pos = geometry.getAttribute('position');
+    const arr = pos.array instanceof Float32Array ? pos.array : Float32Array.from(pos.array);
+    const r = orientConsistent(arr, Uint32Array.from(geometry.index.array));
+    if (!r.flipped) return geometry;
+    const g = geometry.clone();
+    g.setIndex(new THREE.BufferAttribute(r.indices, 1));
+    return g;
+  }
+
+  static fixNonManifold(geometry) {
+    if (!geometry.index) return geometry;
+    const pos = geometry.getAttribute('position');
+    const arr = pos.array instanceof Float32Array ? pos.array : Float32Array.from(pos.array);
+    const idx = Uint32Array.from(geometry.index.array);
+    const r = resolveNonManifold(arr, idx);
+    if (!r.stats.twinsRemoved && !r.stats.edgesSplit) return geometry;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(r.positions, 3));
+    g.setIndex(new THREE.BufferAttribute(r.indices, 1));
+    g.userData.nonManifoldFix = r.stats;
+    return g;
   }
 
   /**
@@ -136,6 +226,16 @@ export class MeshRepairer {
     const isIndexed = geometry.index !== null;
     const vertexCount = posAttr.count;
 
+    // Tolerance 0 / disabled: keep vertices as they are, only guarantee an indexed geometry
+    if (!(tolerance > 0)) {
+      if (isIndexed) return geometry.clone();
+      const same = geometry.clone();
+      const seq = new Array(vertexCount);
+      for (let i = 0; i < vertexCount; i++) seq[i] = i;
+      same.setIndex(seq);
+      return same;
+    }
+
     const precision = 1 / tolerance;
     const hash = (x, y, z) => `${Math.round(x * precision)},${Math.round(y * precision)},${Math.round(z * precision)}`;
 
@@ -166,6 +266,115 @@ export class MeshRepairer {
     welded.setAttribute('position', new THREE.Float32BufferAttribute(uniquePositions, 3));
     welded.setIndex(newIndices);
     return welded;
+  }
+
+  /**
+   * Remove whole shells (separate parts) from a geometry.
+   * @param {THREE.BufferGeometry} geometry
+   * @param {Int32Array} triangleShell - shell index per triangle (from MeshAnalyzer.analyze)
+   * @param {Set<number>|number[]} removeShells - shell indices to delete
+   * @returns {THREE.BufferGeometry} compact indexed geometry without the removed parts
+   */
+  /** Only the triangles of one part (shell) as its own geometry */
+  static extractShell(geometry, triangleShell, shell) {
+    const others = new Set(triangleShell); others.delete(shell);
+    return this.removeShells(geometry, triangleShell, [...others]);
+  }
+
+  static removeShells(geometry, triangleShell, removeShells) {
+    const drop = new Set(removeShells);
+    const pos = geometry.getAttribute('position');
+    const index = geometry.index;
+    const triCount = index ? index.count / 3 : pos.count / 3;
+
+    const remap = new Map();
+    const newPos = [];
+    const newIdx = [];
+    for (let f = 0; f < triCount; f++) {
+      if (drop.has(triangleShell[f])) continue;
+      for (let k = 0; k < 3; k++) {
+        const v = index ? index.getX(f * 3 + k) : f * 3 + k;
+        let n = remap.get(v);
+        if (n === undefined) {
+          n = newPos.length / 3;
+          remap.set(v, n);
+          newPos.push(pos.getX(v), pos.getY(v), pos.getZ(v));
+        }
+        newIdx.push(n);
+      }
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.Float32BufferAttribute(newPos, 3));
+    out.setIndex(newIdx);
+    out.computeVertexNormals();
+    out.computeBoundingBox();
+    out.computeBoundingSphere();
+    return out;
+  }
+
+  /**
+   * True distance-based welding: every vertex is merged with an already known vertex that is at most
+   * `tolerance` away (checks the 27 neighbouring grid cells, so pairs on both sides of a cell border are found too).
+   * Returns an indexed geometry (positions only).
+   */
+  static weldByDistance(geometry, tolerance) {
+    const pos = geometry.getAttribute('position');
+    const index = geometry.index;
+    const n = pos.count;
+    const inv = 1 / tolerance;
+    const tol2 = tolerance * tolerance;
+    const grid = new Map();
+    const reps = [];
+    const map = new Int32Array(n);
+
+    for (let i = 0; i < n; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const cx = Math.floor(x * inv), cy = Math.floor(y * inv), cz = Math.floor(z * inv);
+      let found = -1;
+      for (let dx = -1; dx <= 1 && found < 0; dx++) {
+        for (let dy = -1; dy <= 1 && found < 0; dy++) {
+          for (let dz = -1; dz <= 1 && found < 0; dz++) {
+            const list = grid.get((cx + dx) + ',' + (cy + dy) + ',' + (cz + dz));
+            if (!list) continue;
+            for (let k = 0; k < list.length; k++) {
+              const r = list[k];
+              const ex = reps[r * 3] - x, ey = reps[r * 3 + 1] - y, ez = reps[r * 3 + 2] - z;
+              if (ex * ex + ey * ey + ez * ez <= tol2) { found = r; break; }
+            }
+          }
+        }
+      }
+      if (found < 0) {
+        found = reps.length / 3;
+        reps.push(x, y, z);
+        const key = cx + ',' + cy + ',' + cz;
+        const list = grid.get(key);
+        if (list) list.push(found); else grid.set(key, [found]);
+      }
+      map[i] = found;
+    }
+
+    const total = index ? index.count : n;
+    const idx = new Array(total);
+    for (let k = 0; k < total; k++) idx[k] = map[index ? index.getX(k) : k];
+
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.Float32BufferAttribute(reps, 3));
+    out.setIndex(idx);
+    return out;
+  }
+
+  /**
+   * Join parts that touch or almost touch: welds all vertices closer than `tolerance` (mm).
+   * Parts that share (nearly) coincident vertices become one connected shell.
+   */
+  static weldShells(geometry, tolerance = 0.05) {
+    let g = this.weldByDistance(geometry, tolerance);
+    g = this.removeDegenerates(g);
+    g.computeVertexNormals();
+    g.computeBoundingBox();
+    g.computeBoundingSphere();
+    return g;
   }
 
   /**
@@ -207,181 +416,43 @@ export class MeshRepairer {
   }
 
   /**
-   * Close open boundary loops cleanly using 2D projected Ear-Clipping (prevents spiderweb folds)
+   * Close open boundary loops. Flat lids stay perfectly planar; holes in curved surfaces are filled
+   * with a smooth, curvature-following patch (see holefill.js). Returns the patched geometry.
    * @param {THREE.BufferGeometry} geometry
    * @param {Function} [checkCallback]
+   * @param {Object} [options] { holeMode: 'auto'|'flat'|'fair', maxFairBoundaryEdges, maxHoleDiameter, shouldFill }
    * @returns {THREE.BufferGeometry}
    */
-  static closeHoles(geometry, checkCallback = null) {
+  static closeHoles(geometry, checkCallback = null, options = {}) {
+    return this.closeHolesDetailed(geometry, checkCallback, options).geometry;
+  }
+
+  /**
+   * Same as closeHoles but also returns a per-hole report: [{ id, edges, diameter, mode, status, reason, ... }]
+   * @returns {{geometry: THREE.BufferGeometry, holes: Object[]}}
+   */
+  static closeHolesDetailed(geometry, checkCallback = null, options = {}) {
     const posAttr = geometry.getAttribute('position');
     const indexAttr = geometry.index;
-    if (!indexAttr) return geometry;
+    if (!indexAttr) return { geometry, holes: [], patchKeys: new Set() };
 
-    const indices = Array.from(indexAttr.array);
-    const triCount = indices.length / 3;
+    const positions = posAttr.array instanceof Float32Array && !posAttr.isInterleavedBufferAttribute
+      ? posAttr.array
+      : Float32Array.from({ length: posAttr.count * 3 }, (_, i) => posAttr.getComponent(Math.floor(i / 3), i % 3));
+    const res = fillHoles(positions, indexAttr.array, {
+      mode: options.holeMode || 'auto',
+      maxFairBoundaryEdges: options.maxFairBoundaryEdges,
+      maxHoleDiameter: options.maxHoleDiameter,
+      shouldFill: options.shouldFill,
+      checkCallback,
+    });
+    const filledAny = res.indices.length > indexAttr.array.length;
+    if (!filledAny) return { geometry, holes: res.holes, patchKeys: new Set() };
 
-    // Find all boundary directed half-edges
-    const edgeCounts = new Map();
-    const halfEdges = new Map(); // u1 -> u2
-
-    for (let f = 0; f < triCount; f++) {
-      if (f % 5000 === 0 && checkCallback) checkCallback();
-      const i0 = indices[f * 3];
-      const i1 = indices[f * 3 + 1];
-      const i2 = indices[f * 3 + 2];
-
-      const addEdge = (a, b) => {
-        const undirected = a < b ? `${a}_${b}` : `${b}_${a}`;
-        edgeCounts.set(undirected, (edgeCounts.get(undirected) || 0) + 1);
-      };
-      addEdge(i0, i1);
-      addEdge(i1, i2);
-      addEdge(i2, i0);
-    }
-
-    // Now identify boundary edges (count === 1) and record their directional flow
-    for (let f = 0; f < triCount; f++) {
-      const i0 = indices[f * 3];
-      const i1 = indices[f * 3 + 1];
-      const i2 = indices[f * 3 + 2];
-
-      const checkEdge = (a, b) => {
-        const undirected = a < b ? `${a}_${b}` : `${b}_${a}`;
-        if (edgeCounts.get(undirected) === 1) {
-          halfEdges.set(b, a);
-        }
-      };
-      checkEdge(i0, i1);
-      checkEdge(i1, i2);
-      checkEdge(i2, i0);
-    }
-
-    if (halfEdges.size === 0) {
-      return geometry;
-    }
-
-    // Trace closed boundary loops
-    const visited = new Set();
-    const newIndices = [...indices];
-
-    const getPos = (idx) => [posAttr.getX(idx), posAttr.getY(idx), posAttr.getZ(idx)];
-
-    for (const [startV] of halfEdges) {
-      if (visited.has(startV)) continue;
-
-      const loop = [];
-      let curr = startV;
-      let isLoop = false;
-
-      while (curr !== undefined && !visited.has(curr)) {
-        visited.add(curr);
-        loop.push(curr);
-        const next = halfEdges.get(curr);
-        if (next === startV) {
-          isLoop = true;
-          break;
-        }
-        curr = next;
-      }
-
-      if (isLoop && loop.length >= 3) {
-        // Ear-clipping triangulation on projected 2D plane
-        const n = loop.length;
-        if (n === 3) {
-          newIndices.push(loop[0], loop[1], loop[2]);
-          continue;
-        }
-
-        // 1. Calculate best-fit plane normal using Newell's method
-        let nx = 0, ny = 0, nz = 0;
-        for (let i = 0; i < n; i++) {
-          const p1 = getPos(loop[i]);
-          const p2 = getPos(loop[(i + 1) % n]);
-          nx += (p1[1] - p2[1]) * (p1[2] + p2[2]);
-          ny += (p1[2] - p2[2]) * (p1[0] + p2[0]);
-          nz += (p1[0] - p2[0]) * (p1[1] + p2[1]);
-        }
-
-        const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
-        if (len < 1e-7) continue;
-        nx /= len; ny /= len; nz /= len;
-
-        // 2. Project vertices to 2D plane perpendicular to dominant normal axis
-        const absX = Math.abs(nx), absY = Math.abs(ny), absZ = Math.abs(nz);
-        const uIdx = absX > absY && absX > absZ ? 1 : 0;
-        const vIdx = absZ >= absX && absZ >= absY ? 1 : 2;
-
-        const pts2D = loop.map((v) => {
-          const p = getPos(v);
-          return [p[uIdx], p[vIdx]];
-        });
-
-        // 3. Compute 2D signed area
-        let area2D = 0;
-        for (let i = 0; i < n; i++) {
-          const p1 = pts2D[i];
-          const p2 = pts2D[(i + 1) % n];
-          area2D += p1[0] * p2[1] - p2[0] * p1[1];
-        }
-
-        // 4. Ear clipping loop
-        let poly = loop.map((v, i) => ({ v, p: pts2D[i], origIdx: i }));
-        if (area2D < 0) {
-          poly.reverse();
-        }
-
-        const isPointInTri2D = (p, a, b, c) => {
-          const cross = (p1, p2, p3) => (p2[0] - p1[0]) * (p3[1] - p1[1]) - (p2[1] - p1[1]) * (p3[0] - p1[0]);
-          const c1 = cross(a, b, p);
-          const c2 = cross(b, c, p);
-          const c3 = cross(c, a, p);
-          return (c1 >= 0 && c2 >= 0 && c3 >= 0) || (c1 <= 0 && c2 <= 0 && c3 <= 0);
-        };
-
-        let maxAttempts = poly.length * 3;
-        while (poly.length > 2 && maxAttempts > 0) {
-          maxAttempts--;
-          let earFound = false;
-
-          for (let i = 0; i < poly.length; i++) {
-            const prev = poly[(i + poly.length - 1) % poly.length];
-            const curr = poly[i];
-            const next = poly[(i + 1) % poly.length];
-
-            // Convexity check
-            const cross = (curr.p[0] - prev.p[0]) * (next.p[1] - prev.p[1]) - (curr.p[1] - prev.p[1]) * (next.p[0] - prev.p[0]);
-            if (cross <= 1e-8) continue; // Reflex vertex
-
-            // Check if any other point is inside the triangle
-            let hasPointInside = false;
-            for (let j = 0; j < poly.length; j++) {
-              if (j === (i + poly.length - 1) % poly.length || j === i || j === (i + 1) % poly.length) continue;
-              if (isPointInTri2D(poly[j].p, prev.p, curr.p, next.p)) {
-                hasPointInside = true;
-                break;
-              }
-            }
-
-            if (!hasPointInside) {
-              newIndices.push(prev.v, curr.v, next.v);
-              poly.splice(i, 1);
-              earFound = true;
-              break;
-            }
-          }
-
-          if (!earFound && poly.length > 2) {
-            // Fallback: take first triangle and advance to prevent endless loop
-            newIndices.push(poly[0].v, poly[1].v, poly[2].v);
-            poly.splice(1, 1);
-          }
-        }
-      }
-    }
-
-    const patched = geometry.clone();
-    patched.setIndex(newIndices);
-    return patched;
+    const patched = new THREE.BufferGeometry();
+    patched.setAttribute('position', new THREE.BufferAttribute(res.positions, 3));
+    patched.setIndex(new THREE.BufferAttribute(res.indices, 1));
+    return { geometry: patched, holes: res.holes, patchKeys: res.patchKeys };
   }
 
   /**
@@ -611,7 +682,7 @@ export class MeshRepairer {
     const posAttr = nonIndexed.getAttribute('position');
     const initialTriCount = posAttr.count / 3;
 
-    if (initialTriCount <= 24) return geometry.clone();
+    if (initialTriCount <= 4) return geometry.clone();
 
     nonIndexed.computeBoundingBox();
     const bbox = nonIndexed.boundingBox;
@@ -621,7 +692,10 @@ export class MeshRepairer {
 
     // Clamp target ratio safely so even 5% (0.05) preserves a recognizable 3D hull
     const safeRatio = Math.max(0.05, Math.min(0.98, targetRatio));
-    const targetTriangles = Math.max(48, Math.floor(initialTriCount * safeRatio));
+    const targetTriangles = Math.max(4, Math.floor(initialTriCount * safeRatio));
+
+    // If target is already >= input, nothing to do
+    if (targetTriangles >= initialTriCount) return geometry.clone();
 
     // Calculate ideal non-uniform cell dimension based on volume
     const volume = sizeX * sizeY * sizeZ;
@@ -636,12 +710,12 @@ export class MeshRepairer {
     let bestGeom = null;
     let bestDiff = Infinity;
 
-    const testScales = [1.0, 0.82, 1.22, 0.68, 1.45, 0.5];
+    const testScales = [1.0, 0.82, 1.22, 0.68, 1.45, 0.5, 0.35, 1.7];
 
     for (const scale of testScales) {
-      const cellsX = Math.max(3, Math.round(baseCellsX * scale));
-      const cellsY = Math.max(3, Math.round(baseCellsY * scale));
-      const cellsZ = Math.max(3, Math.round(baseCellsZ * scale));
+      const cellsX = Math.max(2, Math.round(baseCellsX * scale));
+      const cellsY = Math.max(2, Math.round(baseCellsY * scale));
+      const cellsZ = Math.max(2, Math.round(baseCellsZ * scale));
 
       const cellStepX = sizeX / cellsX;
       const cellStepY = sizeY / cellsY;
@@ -703,7 +777,7 @@ export class MeshRepairer {
       }
 
       const resultingTriangles = cleanIndices.length / 3;
-      if (resultingTriangles >= 24) {
+      if (resultingTriangles >= 4) {
         const diff = Math.abs(resultingTriangles - targetTriangles);
         if (diff < bestDiff) {
           bestDiff = diff;
@@ -729,7 +803,11 @@ export class MeshRepairer {
     }
 
     if (!bestGeom) {
-      return geometry.clone();
+      // Clustering failed to produce valid triangles (mesh too low-poly or flat).
+      // Return original so caller can show a meaningful error.
+      const fallback = geometry.clone();
+      fallback._decimateFailed = true;
+      return fallback;
     }
 
     // Convert to non-indexed with crisp, clean face normals and outward alignment
@@ -741,40 +819,6 @@ export class MeshRepairer {
     result.computeBoundingBox();
     result.computeBoundingSphere();
     return result;
-  }
-
-  /**
-   * Check if a 3D mesh structure is topologically suitable for smoothing
-   * @param {THREE.BufferGeometry} geometry
-   * @param {Object} analysis
-   * @returns {{ canSmooth: boolean, reasonKey?: string, count?: number }}
-   */
-  static checkSmoothingFeasibility(geometry, analysis) {
-    if (!analysis) return { canSmooth: true };
-
-    // Severe Non-Manifold defects cause self-intersections during smoothing
-    if (analysis.nonManifoldEdgesCount > 50) {
-      return {
-        canSmooth: false,
-        reasonKey: 'nonManifold',
-        count: analysis.nonManifoldEdgesCount,
-        messageDe: `Das Modell enthält ${analysis.nonManifoldEdgesCount} Non-Manifold Kanten. Eine Glättung würde Selbstüberschneidungen erzeugen.`,
-        messageEn: `The model contains ${analysis.nonManifoldEdgesCount} non-manifold edges. Smoothing would cause self-intersections.`
-      };
-    }
-
-    // Huge open boundary loops shrink and tear open further without prior hole filling
-    if (analysis.boundaryEdgesCount > 200) {
-      return {
-        canSmooth: false,
-        reasonKey: 'openHoles',
-        count: analysis.boundaryEdgesCount,
-        messageDe: `Das Modell enthält ${analysis.boundaryEdgesCount} offene Kanten (Löcher). Bitte schließe diese zuerst per Auto-Reparatur.`,
-        messageEn: `The model contains ${analysis.boundaryEdgesCount} open boundary edges. Please patch holes with Auto-Repair first.`
-      };
-    }
-
-    return { canSmooth: true };
   }
 
   /**
@@ -857,15 +901,19 @@ export class MeshRepairer {
         const fn2 = faceNormals[adjacentFaces[1]];
         const dot = fn1.dot(fn2);
 
-        // Curved surface: Angle between 1 deg (dot ~ 0.9998) and 35 deg (dot ~ 0.819)
-        // If dot >= 0.9998 -> Flat planar surface (e.g. cylinder cap) -> Keep midpoint linear!
-        // If dot < 0.819 -> Sharp mechanical edge (> 35 deg) -> Keep midpoint linear!
-        if (dot >= 0.819 && dot < 0.9998) {
+        // Curved surface detection via face normals:
+        // dot < 0.819  → sharp mechanical edge (> 35°) → keep midpoint linear, no sagitta
+        // dot >= 0.9999 → practically flat (< ~0.82°) → no meaningful curvature to correct
+        // dot in [0.819, 0.9999] → curved surface → apply sagitta correction
+        if (dot >= 0.819 && dot < 0.9999) {
           const nA = vertexNormals[iA];
           const nB = vertexNormals[iB];
           const nDot = Math.max(-1, Math.min(1, nA.dot(nB)));
 
-          if (nDot >= 0.819 && nDot < 0.9998) {
+          // Vertex normal check: only skip if normals are nearly identical (< 0.5° = flat)
+          // or pointing in completely opposite directions (crease). Face-normal check above
+          // is the main filter; this catch ensures degenerate vertex normals don't misfire.
+          if (nDot > 0.5 && nDot < 0.9999) {
             const ang = Math.acos(nDot);
             const v = new THREE.Vector3().subVectors(pB, pA);
             // Project chord length onto plane perpendicular to average normal
@@ -873,9 +921,10 @@ export class MeshRepairer {
             const chordLen = v.clone().projectOnPlane(avgN).length();
 
             if (chordLen > 1e-4) {
+              // Exact sagitta for circular arc: s = (chord/2) * tan(angle/4)
+              // No artificial clamp — the angle filter above (< 35°) guarantees safe values
               const sagitta = (chordLen / 2.0) * Math.tan(ang / 4.0);
-              const clampedSagitta = Math.min(chordLen * 0.06, sagitta);
-              mid.addScaledVector(avgN, clampedSagitta);
+              mid.addScaledVector(avgN, sagitta);
             }
           }
         }
@@ -1012,23 +1061,27 @@ export class MeshRepairer {
    * @param {Object} options
    * @returns {THREE.BufferGeometry}
    */
-  static smoothTaubin(geometry, options = { iterations: 3, lambda: 0.25, mu: -0.26, preserveSharpEdges: true, angleThresholdDeg: 30, subdivide: false }) {
-    const iterations = Math.max(1, Math.min(10, options.iterations || 3));
+  static async smoothMesh(geometry, options = {}) {
+    return await this.smoothTaubin(geometry, options);
+  }
+
+  static async smoothTaubin(geometry, options = { iterations: 3, lambda: 0.25, mu: -0.26, preserveSharpEdges: true, angleThresholdDeg: 30, subdivide: false, subdivisionPasses: 1 }) {
+    const iterations = Math.max(1, Math.min(25, options.iterations || 3)); // cap raised to 25 (was 10, blocked Ultra=20)
     const lambda = options.lambda || 0.25;
     const mu = options.mu || -0.26;
     const preserveSharp = options.preserveSharpEdges ?? true;
     const shouldSubdivide = options.subdivide ?? false;
+    const subdivisionPasses = Math.max(1, Math.min(3, options.subdivisionPasses || 1));
     const thresholdCos = Math.cos((options.angleThresholdDeg || 30) * (Math.PI / 180));
 
     let workGeom = geometry;
 
-    // Optional Sagitta Curvature Subdivision pass
-    if (shouldSubdivide) {
-      const posCount = workGeom.getAttribute('position')?.count || 0;
-      if (posCount < 200000) {
-        workGeom = this.subdivideSagittaCurvature(workGeom);
-      }
-    }
+    // Progress and yielding: long loops hand control back to the browser every ~40 ms, otherwise it asks to close the page on big models
+    const report = (pct, stage, n, total) => { if (options.onProgress) options.onProgress(Math.round(pct), stage, n, total); };
+    let lastYield = performance.now();
+    const tick = async () => { if (performance.now() - lastYield > 40) { await new Promise((r) => setTimeout(r, 0)); lastYield = performance.now(); } };
+    report(2, 'prep');
+    await new Promise((r) => setTimeout(r, 0));
 
     // 1. Build indexed mesh with welded vertices to establish adjacency
     const indexedGeom = this.weldVertices(workGeom, 1e-4);
@@ -1048,6 +1101,7 @@ export class MeshRepairer {
 
     const faceNormals = new Array(triCount);
     for (let f = 0; f < triCount; f++) {
+      if ((f & 1023) === 0) { await tick(); if ((f & 16383) === 0) report(5 + 20 * f / triCount, 'prep'); }
       const i0 = indices[f * 3];
       const i1 = indices[f * 3 + 1];
       const i2 = indices[f * 3 + 2];
@@ -1082,7 +1136,10 @@ export class MeshRepairer {
     const vertexMeanNormal = Array.from({ length: vertexCount }, () => new THREE.Vector3(0, 0, 0));
 
     // Mark sharp edge vertices (e.g. cylinder top/bottom circular rims)
+    report(26, 'edges');
+    let edgeCount = 0;
     for (const [key, norms] of edgeToFaceNormals) {
+      if ((++edgeCount & 8191) === 0) await tick();
       if (norms.length === 2) {
         const dot = norms[0].dot(norms[1]);
         if (dot < thresholdCos) { // Sharp edge (> 30 deg)
@@ -1098,7 +1155,9 @@ export class MeshRepairer {
     }
 
     // Compute mean normal and detect flat planar caps (e.g. cylinder lids, flat faces)
+    report(32, 'edges');
     for (let i = 0; i < vertexCount; i++) {
+      if ((i & 8191) === 0) await tick();
       const norms = vertexFaceNormals[i];
       if (!norms || norms.length === 0) continue;
 
@@ -1125,8 +1184,9 @@ export class MeshRepairer {
     let currentPositions = new Float32Array(posAttr.array);
     let nextPositions = new Float32Array(posAttr.array);
 
-    const applyStep = (weight) => {
+    const applyStep = async (weight) => {
       for (let i = 0; i < vertexCount; i++) {
+        if ((i & 16383) === 0) await tick();
         const type = vertexType[i];
 
         // Locked sharp edges/rims remain completely fixed
@@ -1180,18 +1240,88 @@ export class MeshRepairer {
 
     for (let iter = 0; iter < iterations; iter++) {
       // Step 1: Shrinking smooth pass (+lambda)
-      applyStep(lambda);
+      report(35 + 40 * iter / iterations, 'iter', iter + 1, iterations);
+      await applyStep(lambda);
       // Step 2: Un-shrinking inflation pass (-mu)
-      applyStep(mu);
+      await applyStep(mu);
+      // Yield to browser event loop every iteration so the UI thread stays responsive
+      await new Promise(r => setTimeout(r, 0));
     }
 
     const smoothedGeom = indexedGeom.clone();
     smoothedGeom.setAttribute('position', new THREE.BufferAttribute(currentPositions, 3));
 
-    // 5. Compute crease-aware smooth normals (35 deg threshold)
-    const result = this.computeCreaseNormals(smoothedGeom, options.angleThresholdDeg || 35);
+    // 5. Re-orient face winding order outward before subdivision + normal computation.
+    //    weldVertices() can flip face orientations when merging duplicate vertices, which
+    //    causes slicers to show no walls after 3MF export.
+    report(76, 'orient');
+    await new Promise((r) => setTimeout(r, 0));
+    let orientedGeom = this.orientNormalsOutward(smoothedGeom);
+
+    // 6. Sagitta Curvature Subdivision – applied AFTER Taubin, not before.
+    //    Reason: if done before Taubin, the Taubin lambda/mu iterations pull the
+    //    sagitta-corrected midpoints back inward toward the original polygon vertices
+    //    (simulation: 20.000mm → 19.924mm for a 24-seg cylinder after 8 iterations).
+    //    By subdividing after Taubin, the midpoints land exactly on the true curved surface
+    //    and are never moved away again.
+    if (shouldSubdivide) {
+      for (let pass = 0; pass < subdivisionPasses; pass++) {
+        report(80 + 14 * pass / subdivisionPasses, 'sub', pass + 1, subdivisionPasses);
+        await new Promise((r) => setTimeout(r, 0));
+        const posCount = orientedGeom.getAttribute('position')?.count || 0;
+        if (posCount < 300000) {
+          orientedGeom = this.subdivideSagittaCurvature(orientedGeom);
+          await new Promise(r => setTimeout(r, 0));
+        } else {
+          break;
+        }
+      }
+      // Brief post-subdivision Taubin pass (1 iteration, very low weights) to iron out
+      // T-junction artefacts from the midpoint insertion without pulling sagitta midpoints inward.
+      const postIndexed = this.weldVertices(orientedGeom, 1e-4);
+      if (postIndexed.index) {
+        const pAttr = postIndexed.getAttribute('position');
+        const pIdx = postIndexed.index;
+        const pCount = pAttr.count;
+        const pAdj = Array.from({ length: pCount }, () => new Set());
+        for (let fi = 0; fi < pIdx.count; fi += 3) {
+          if ((fi & 16383) === 0) await tick();
+          const a = pIdx.getX(fi), b = pIdx.getX(fi + 1), c = pIdx.getX(fi + 2);
+          pAdj[a].add(b); pAdj[a].add(c);
+          pAdj[b].add(a); pAdj[b].add(c);
+          pAdj[c].add(a); pAdj[c].add(b);
+        }
+        let pPos = new Float32Array(pAttr.array);
+        let pNext = new Float32Array(pPos.length);
+        for (const w of [0.1, -0.11]) {
+          for (let vi = 0; vi < pCount; vi++) {
+            if ((vi & 16383) === 0) await tick();
+            const nbrs = pAdj[vi];
+            if (nbrs.size === 0) {
+              pNext[vi*3] = pPos[vi*3]; pNext[vi*3+1] = pPos[vi*3+1]; pNext[vi*3+2] = pPos[vi*3+2];
+              continue;
+            }
+            let sx = 0, sy = 0, sz = 0;
+            for (const n of nbrs) { sx += pPos[n*3]; sy += pPos[n*3+1]; sz += pPos[n*3+2]; }
+            const inv = 1 / nbrs.size;
+            pNext[vi*3]   = pPos[vi*3]   + w * (sx * inv - pPos[vi*3]);
+            pNext[vi*3+1] = pPos[vi*3+1] + w * (sy * inv - pPos[vi*3+1]);
+            pNext[vi*3+2] = pPos[vi*3+2] + w * (sz * inv - pPos[vi*3+2]);
+          }
+          const tmp = pPos; pPos = pNext; pNext = tmp;
+        }
+        postIndexed.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+        orientedGeom = this.orientNormalsOutward(postIndexed);
+      }
+    }
+
+    // 7. Compute crease-aware smooth normals (35 deg threshold)
+    report(96, 'normals');
+    await new Promise((r) => setTimeout(r, 0));
+    const result = this.computeCreaseNormals(orientedGeom, options.angleThresholdDeg || 35);
     result.computeBoundingBox();
     result.computeBoundingSphere();
+    report(100, 'normals');
     return result;
   }
 }

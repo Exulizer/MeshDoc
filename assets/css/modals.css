@@ -10,12 +10,12 @@
   color: var(--text-primary);
   border: 1.5px solid var(--accent-cyan);
   border-radius: var(--radius-lg);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7), 0 0 30px rgba(56, 189, 248, 0.25);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.7);
   padding: 18px 22px;
   z-index: 9999999 !important;
   display: none;
   animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-  backdrop-filter: blur(16px);
+  
 }
 
 .site-notice-overlay.show,
@@ -69,7 +69,7 @@
   font-weight: 600;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition:color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   text-align: center;
   border: 1px solid transparent;
 }
@@ -103,7 +103,7 @@
   width: 100vw;
   height: 100vh;
   background: rgba(5, 8, 14, 0.75);
-  backdrop-filter: blur(8px);
+  
   z-index: 10001;
   display: none;
   align-items: center;
@@ -157,7 +157,7 @@
   justify-content: center;
   cursor: pointer;
   font-size: 1.4rem;
-  transition: all var(--transition-fast);
+  transition:color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .modal-close-btn:hover {
@@ -286,8 +286,8 @@ textarea.form-control {
 
 .changelog-card.latest {
   border-color: var(--accent-cyan);
-  background: linear-gradient(180deg, rgba(56, 189, 248, 0.05) 0%, var(--bg-panel) 100%);
-  box-shadow: 0 4px 20px rgba(56, 189, 248, 0.1);
+  background: var(--bg-panel);
+  box-shadow: 0 4px 14px rgba(0,0,0,0.08);
 }
 
 .changelog-card-header {
@@ -325,8 +325,6 @@ textarea.form-control {
 .badge-status {
   font-size: 0.68rem;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   padding: 2px 6px;
   border-radius: 4px;
   background: var(--accent-green-subtle);
@@ -377,8 +375,7 @@ textarea.form-control {
   height: 7px;
   background-color: var(--accent-cyan);
   border-radius: 50%;
-  box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.7);
-  animation: pulseCyan 1.8s infinite;
+  animation: pulseCyan 1.8s ease-in-out 4;
 }
 
 .version-tag {
@@ -391,20 +388,7 @@ textarea.form-control {
   color: var(--text-muted);
 }
 
-@keyframes pulseCyan {
-  0% {
-    transform: scale(0.95);
-    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.7);
-  }
-  70% {
-    transform: scale(1);
-    box-shadow: 0 0 0 6px rgba(56, 189, 248, 0);
-  }
-  100% {
-    transform: scale(0.95);
-    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0);
-  }
-}
+@keyframes pulseCyan{0%,100%{transform:scale(.95);opacity:.75}50%{transform:scale(1.1);opacity:1}}
 
 @keyframes slideUp {
   from {
@@ -433,7 +417,7 @@ textarea.form-control {
 [data-theme="light"] .cookie-banner-overlay {
   background: #ffffff !important;
   border: 1.5px solid var(--border-default) !important;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.15) !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15) !important;
 }
 
 [data-theme="light"] .site-notice-header h3,
@@ -456,7 +440,7 @@ textarea.form-control {
 [data-theme="light"] .modal-dialog {
   background: #ffffff !important;
   border-color: var(--border-default) !important;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.2) !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2) !important;
 }
 
 [data-theme="light"] .modal-header {
@@ -527,8 +511,8 @@ textarea.form-control {
 
 [data-theme="light"] .changelog-card.latest {
   border-color: #0284c7 !important;
-  background: linear-gradient(180deg, rgba(2, 132, 199, 0.04) 0%, #ffffff 100%) !important;
-  box-shadow: 0 4px 20px rgba(2, 132, 199, 0.08) !important;
+  background: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(0,0,0,0.08) !important;
 }
 
 [data-theme="light"] .version-pill {
@@ -586,4 +570,17 @@ textarea.form-control {
   }
 }
 
+/* Daily release notes: only the current version, earlier ones behind a button */
+#modalWhatsNew.latest-only .changelog-card:not(.latest){display:none}
+.changelog-more{display:none;margin-top:12px}
+#modalWhatsNew.latest-only .changelog-more{display:block}
 
+
+@media (max-width:768px){.site-notice-overlay{padding:10px 12px!important;bottom:calc(10px + env(safe-area-inset-bottom))!important}.site-notice-overlay .site-notice-header{position:absolute;top:2px;right:2px;z-index:1}.site-notice-overlay .site-notice-header>div{display:none!important}.site-notice-overlay .site-notice-body{font-size:.76rem;line-height:1.4;margin:0 36px 8px 0}.site-notice-overlay .notice-btn{min-height:40px;padding:8px 14px;width:100%}}@media (min-width:769px){body:has(#siteNoticeBanner.show) .sticky-repair-btn{left:max(50%,calc(504px + 125px))}}
+
+/* mobile: compact privacy notice (less cover, easy to dismiss) */
+@media (max-width: 600px) {
+  .site-notice-overlay { bottom: 8px; padding: 10px 12px; }
+  .site-notice-body { font-size: 0.78rem; line-height: 1.4; margin-bottom: 8px; }
+  .site-notice-actions .notice-btn { min-height: 40px; min-width: 0; padding: 6px 12px; }
+}

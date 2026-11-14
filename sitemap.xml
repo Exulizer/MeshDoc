@@ -3,35 +3,61 @@
         xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://www.meshdoc.de/</loc>
-    <lastmod>2026-10-01</lastmod>
+    <lastmod>2026-11-14</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
-    <xhtml:link rel="alternate" hreflang="en" href="https://www.meshdoc.de/"/>
-    <xhtml:link rel="alternate" hreflang="en-US" href="https://www.meshdoc.de/"/>
-    <xhtml:link rel="alternate" hreflang="de" href="https://www.meshdoc.de/?lang=de"/>
-    <xhtml:link rel="alternate" hreflang="de-DE" href="https://www.meshdoc.de/?lang=de"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://www.meshdoc.de/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.meshdoc.de/en/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://www.meshdoc.de/"/>
   </url>
   <url>
-    <loc>https://www.meshdoc.de/?lang=de</loc>
-    <lastmod>2026-10-01</lastmod>
+    <loc>https://www.meshdoc.de/en/</loc>
+    <lastmod>2026-11-14</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.9</priority>
-    <xhtml:link rel="alternate" hreflang="en" href="https://www.meshdoc.de/"/>
-    <xhtml:link rel="alternate" hreflang="en-US" href="https://www.meshdoc.de/"/>
-    <xhtml:link rel="alternate" hreflang="de" href="https://www.meshdoc.de/?lang=de"/>
-    <xhtml:link rel="alternate" hreflang="de-DE" href="https://www.meshdoc.de/?lang=de"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://www.meshdoc.de/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.meshdoc.de/en/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://www.meshdoc.de/"/>
+  </url>
+  <url>
+    <loc>https://www.meshdoc.de/split/</loc>
+    <lastmod>2026-11-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+    <xhtml:link rel="alternate" hreflang="de" href="https://www.meshdoc.de/split/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.meshdoc.de/en/split/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.meshdoc.de/split/"/>
+  </url>
+  <url>
+    <loc>https://www.meshdoc.de/en/split/</loc>
+    <lastmod>2026-11-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+    <xhtml:link rel="alternate" hreflang="de" href="https://www.meshdoc.de/split/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.meshdoc.de/en/split/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.meshdoc.de/split/"/>
   </url>
   <url>
     <loc>https://www.meshdoc.de/wissen/non-manifold-stl.html</loc>
-    <lastmod>2026-10-01</lastmod>
+    <lastmod>2026-11-14</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
+    <xhtml:link rel="alternate" hreflang="de" href="https://www.meshdoc.de/wissen/non-manifold-stl.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.meshdoc.de/en/non-manifold-stl.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.meshdoc.de/wissen/non-manifold-stl.html"/>
+  </url>
+  <url>
+    <loc>https://www.meshdoc.de/en/non-manifold-stl.html</loc>
+    <lastmod>2026-11-14</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+    <xhtml:link rel="alternate" hreflang="de" href="https://www.meshdoc.de/wissen/non-manifold-stl.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.meshdoc.de/en/non-manifold-stl.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.meshdoc.de/wissen/non-manifold-stl.html"/>
   </url>
   <url>
     <loc>https://www.meshdoc.de/wissen/stl-vs-3mf.html</loc>
-    <lastmod>2026-10-01</lastmod>
+    <lastmod>2026-11-14</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>

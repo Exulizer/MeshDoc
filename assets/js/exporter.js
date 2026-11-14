@@ -1,180 +1,201 @@
 /**
- * exporter.js - 100% Client-side 3D Mesh Exporter
- * Generates Binary STL, ASCII STL, Wavefront OBJ, and 3MF files directly in the browser.
+ * exporter.js - 100% client-side 3D mesh exporter
+ * Generates Binary STL, ASCII STL, Wavefront OBJ and 3MF files directly in the browser.
+ *
+ * Notes:
+ *  - Facet normals are always recomputed from the vertices (never copied from smooth vertex normals).
+ *  - OBJ and 3MF are written with welded (shared) vertices, so slicers see a closed, indexed mesh.
  */
 
+import { loadJSZip } from './jszip-loader.js?v=2.0.0';
+
+const CHUNK = 20000;
+
 export class MeshExporter {
+  /** Returns {pos: Float32Array|ArrayLike, idx: ArrayLike|null, triCount} for any BufferGeometry */
+  static _raw(geometry) {
+    const pos = geometry.getAttribute('position');
+    const idx = geometry.index ? geometry.index.array : null;
+    const triCount = idx ? idx.length / 3 : pos.count / 3;
+    return { pos: pos.array, idx, triCount };
+  }
+
+  /** Read triangle f into out[0..8] */
+  static _tri(raw, f, out) {
+    const { pos, idx } = raw;
+    for (let k = 0; k < 3; k++) {
+      const v = idx ? idx[f * 3 + k] : f * 3 + k;
+      out[k * 3] = pos[v * 3];
+      out[k * 3 + 1] = pos[v * 3 + 1];
+      out[k * 3 + 2] = pos[v * 3 + 2];
+    }
+  }
+
+  static _faceNormal(t) {
+    const ax = t[3] - t[0], ay = t[4] - t[1], az = t[5] - t[2];
+    const bx = t[6] - t[0], by = t[7] - t[1], bz = t[8] - t[2];
+    const cx = ay * bz - az * by;
+    const cy = az * bx - ax * bz;
+    const cz = ax * by - ay * bx;
+    const len = Math.sqrt(cx * cx + cy * cy + cz * cz) || 1;
+    return [cx / len, cy / len, cz / len];
+  }
+
+  /**
+   * Weld vertices by position and return compact indexed data.
+   * @returns {{positions: number[], indices: number[]}}
+   */
+  static weld(geometry, precision = 1e5) {
+    const raw = this._raw(geometry);
+    const map = new Map();
+    const positions = [];
+    const indices = [];
+    const t = new Float64Array(9);
+    for (let f = 0; f < raw.triCount; f++) {
+      this._tri(raw, f, t);
+      const ids = [0, 0, 0];
+      for (let k = 0; k < 3; k++) {
+        const x = t[k * 3], y = t[k * 3 + 1], z = t[k * 3 + 2];
+        const key = Math.round(x * precision) + ',' + Math.round(y * precision) + ',' + Math.round(z * precision);
+        let id = map.get(key);
+        if (id === undefined) {
+          id = positions.length / 3;
+          map.set(key, id);
+          positions.push(x, y, z);
+        }
+        ids[k] = id;
+      }
+      indices.push(ids[0], ids[1], ids[2]);
+    }
+    return { positions, indices };
+  }
+
   /**
    * Export BufferGeometry to Binary STL ArrayBuffer
    * @param {THREE.BufferGeometry} geometry
    * @returns {ArrayBuffer}
    */
   static toBinarySTL(geometry) {
-    const nonIndexed = geometry.index ? geometry.toNonIndexed() : geometry;
-    const posAttr = nonIndexed.getAttribute('position');
-    const normalAttr = nonIndexed.getAttribute('normal');
-    const triangleCount = posAttr.count / 3;
+    const raw = this._raw(geometry);
+    const triangleCount = raw.triCount;
+    const arrayBuffer = new ArrayBuffer(84 + 50 * triangleCount);
+    const dv = new DataView(arrayBuffer);
 
-    // Binary STL size: 80 bytes header + 4 bytes triCount + (50 bytes * triCount)
-    const bufferLength = 84 + 50 * triangleCount;
-    const arrayBuffer = new ArrayBuffer(bufferLength);
-    const dataView = new DataView(arrayBuffer);
+    // 80 byte header (must not start with "solid")
+    const headerStr = 'MeshDoc - meshdoc.de (binary STL)';
+    for (let i = 0; i < Math.min(80, headerStr.length); i++) dv.setUint8(i, headerStr.charCodeAt(i));
+    dv.setUint32(80, triangleCount, true);
 
-    // 80 bytes header
-    const headerStr = '3D Print Mesh Repair Tool (100% Client-Side Local Zero-Upload)';
-    for (let i = 0; i < Math.min(80, headerStr.length); i++) {
-      dataView.setUint8(i, headerStr.charCodeAt(i));
-    }
-
-    // 4 bytes triangle count (little endian)
-    dataView.setUint32(80, triangleCount, true);
-
-    let offset = 84;
+    const t = new Float64Array(9);
+    let o = 84;
     for (let f = 0; f < triangleCount; f++) {
-      const idx = f * 3;
-
-      // Normal (if not present, calculate on the fly)
-      let nx = 0, ny = 0, nz = 1;
-      if (normalAttr) {
-        nx = normalAttr.getX(idx);
-        ny = normalAttr.getY(idx);
-        nz = normalAttr.getZ(idx);
+      this._tri(raw, f, t);
+      const n = this._faceNormal(t);
+      dv.setFloat32(o, n[0], true);
+      dv.setFloat32(o + 4, n[1], true);
+      dv.setFloat32(o + 8, n[2], true);
+      o += 12;
+      for (let k = 0; k < 9; k++) {
+        dv.setFloat32(o, t[k], true);
+        o += 4;
       }
-
-      dataView.setFloat32(offset, nx, true);
-      dataView.setFloat32(offset + 4, ny, true);
-      dataView.setFloat32(offset + 8, nz, true);
-      offset += 12;
-
-      // 3 Vertices (V1, V2, V3)
-      for (let v = 0; v < 3; v++) {
-        const vIdx = idx + v;
-        dataView.setFloat32(offset, posAttr.getX(vIdx), true);
-        dataView.setFloat32(offset + 4, posAttr.getY(vIdx), true);
-        dataView.setFloat32(offset + 8, posAttr.getZ(vIdx), true);
-        offset += 12;
-      }
-
-      // 2 bytes attribute byte count (usually 0)
-      dataView.setUint16(offset, 0, true);
-      offset += 2;
+      dv.setUint16(o, 0, true);
+      o += 2;
     }
-
     return arrayBuffer;
   }
 
   /**
-   * Export BufferGeometry to ASCII STL string
-   * @param {THREE.BufferGeometry} geometry
-   * @param {string} solidName
-   * @returns {string}
+   * Export BufferGeometry to ASCII STL
+   * @returns {Blob}
    */
   static toAsciiSTL(geometry, solidName = 'repaired_mesh') {
-    const nonIndexed = geometry.index ? geometry.toNonIndexed() : geometry;
-    const posAttr = nonIndexed.getAttribute('position');
-    const normalAttr = nonIndexed.getAttribute('normal');
-    const triangleCount = posAttr.count / 3;
-
-    let output = `solid ${solidName}\n`;
-
-    for (let f = 0; f < triangleCount; f++) {
-      const idx = f * 3;
-      let nx = 0, ny = 0, nz = 1;
-      if (normalAttr) {
-        nx = normalAttr.getX(idx);
-        ny = normalAttr.getY(idx);
-        nz = normalAttr.getZ(idx);
+    const raw = this._raw(geometry);
+    const safeName = String(solidName).replace(/[^\w.\-]+/g, '_');
+    const parts = [];
+    let buf = [`solid ${safeName}\n`];
+    const t = new Float64Array(9);
+    for (let f = 0; f < raw.triCount; f++) {
+      this._tri(raw, f, t);
+      const n = this._faceNormal(t);
+      buf.push(
+        `  facet normal ${n[0].toFixed(6)} ${n[1].toFixed(6)} ${n[2].toFixed(6)}\n    outer loop\n` +
+        `      vertex ${t[0].toFixed(6)} ${t[1].toFixed(6)} ${t[2].toFixed(6)}\n` +
+        `      vertex ${t[3].toFixed(6)} ${t[4].toFixed(6)} ${t[5].toFixed(6)}\n` +
+        `      vertex ${t[6].toFixed(6)} ${t[7].toFixed(6)} ${t[8].toFixed(6)}\n` +
+        `    endloop\n  endfacet\n`
+      );
+      if (buf.length >= CHUNK) {
+        parts.push(buf.join(''));
+        buf = [];
       }
-
-      output += `  facet normal ${nx.toFixed(6)} ${ny.toFixed(6)} ${nz.toFixed(6)}\n`;
-      output += '    outer loop\n';
-      for (let v = 0; v < 3; v++) {
-        const vIdx = idx + v;
-        output += `      vertex ${posAttr.getX(vIdx).toFixed(6)} ${posAttr.getY(vIdx).toFixed(6)} ${posAttr.getZ(vIdx).toFixed(6)}\n`;
-      }
-      output += '    endloop\n';
-      output += '  endfacet\n';
     }
-
-    output += `endsolid ${solidName}\n`;
-    return output;
+    buf.push(`endsolid ${safeName}\n`);
+    parts.push(buf.join(''));
+    return new Blob(parts, { type: 'text/plain' });
   }
 
   /**
-   * Export BufferGeometry to Wavefront OBJ string
-   * @param {THREE.BufferGeometry} geometry
-   * @returns {string}
+   * Export BufferGeometry to Wavefront OBJ (welded vertices)
+   * @returns {Blob}
    */
   static toOBJ(geometry) {
-    const posAttr = geometry.getAttribute('position');
-    const isIndexed = geometry.index !== null;
-    let output = '# Exported by 3D Print Mesh Repairer (Zero-Upload)\n';
-
-    // Vertices
-    for (let i = 0; i < posAttr.count; i++) {
-      output += `v ${posAttr.getX(i).toFixed(6)} ${posAttr.getY(i).toFixed(6)} ${posAttr.getZ(i).toFixed(6)}\n`;
+    const { positions, indices } = this.weld(geometry);
+    const parts = ['# Exported by MeshDoc (https://www.meshdoc.de) - 100% local, zero upload\n'];
+    let buf = [];
+    for (let i = 0; i < positions.length; i += 3) {
+      buf.push(`v ${positions[i].toFixed(6)} ${positions[i + 1].toFixed(6)} ${positions[i + 2].toFixed(6)}\n`);
+      if (buf.length >= CHUNK) { parts.push(buf.join('')); buf = []; }
     }
-
-    // Faces (1-indexed)
-    if (isIndexed) {
-      const indexAttr = geometry.index;
-      for (let i = 0; i < indexAttr.count; i += 3) {
-        output += `f ${indexAttr.getX(i) + 1} ${indexAttr.getX(i + 1) + 1} ${indexAttr.getX(i + 2) + 1}\n`;
-      }
-    } else {
-      for (let i = 0; i < posAttr.count; i += 3) {
-        output += `f ${i + 1} ${i + 2} ${i + 3}\n`;
-      }
+    for (let i = 0; i < indices.length; i += 3) {
+      buf.push(`f ${indices[i] + 1} ${indices[i + 1] + 1} ${indices[i + 2] + 1}\n`);
+      if (buf.length >= CHUNK) { parts.push(buf.join('')); buf = []; }
     }
-
-    return output;
+    parts.push(buf.join(''));
+    return new Blob(parts, { type: 'text/plain' });
   }
 
   /**
-   * Export BufferGeometry to 3MF (XML Model within OPC ZIP package)
-   * @param {THREE.BufferGeometry} geometry
+   * Export BufferGeometry to 3MF (OPC zip package, welded vertices, millimeter)
    * @returns {Promise<Blob>}
    */
   static async to3MF(geometry) {
-    // Generate 3dmodel.model XML
-    const posAttr = geometry.getAttribute('position');
-    const isIndexed = geometry.index !== null;
+    const { positions, indices } = this.weld(geometry);
 
-    let verticesXml = '';
-    for (let i = 0; i < posAttr.count; i++) {
-      verticesXml += `        <vertex x="${posAttr.getX(i).toFixed(5)}" y="${posAttr.getY(i).toFixed(5)}" z="${posAttr.getZ(i).toFixed(5)}" />\n`;
+    const vParts = [];
+    let buf = [];
+    for (let i = 0; i < positions.length; i += 3) {
+      buf.push(`        <vertex x="${positions[i].toFixed(5)}" y="${positions[i + 1].toFixed(5)}" z="${positions[i + 2].toFixed(5)}" />\n`);
+      if (buf.length >= CHUNK) { vParts.push(buf.join('')); buf = []; }
     }
-
-    let trianglesXml = '';
-    if (isIndexed) {
-      const indexAttr = geometry.index;
-      for (let i = 0; i < indexAttr.count; i += 3) {
-        trianglesXml += `        <triangle v1="${indexAttr.getX(i)}" v2="${indexAttr.getX(i + 1)}" v3="${indexAttr.getX(i + 2)}" />\n`;
-      }
-    } else {
-      for (let i = 0; i < posAttr.count; i += 3) {
-        trianglesXml += `        <triangle v1="${i}" v2="${i + 1}" v3="${i + 2}" />\n`;
-      }
+    vParts.push(buf.join(''));
+    buf = [];
+    const tParts = [];
+    for (let i = 0; i < indices.length; i += 3) {
+      buf.push(`        <triangle v1="${indices[i]}" v2="${indices[i + 1]}" v3="${indices[i + 2]}" />\n`);
+      if (buf.length >= CHUNK) { tParts.push(buf.join('')); buf = []; }
     }
+    tParts.push(buf.join(''));
 
-    const modelXml = `<?xml version="1.0" encoding="UTF-8"?>
+    const modelXml = new Blob([
+      `<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
   <metadata name="Title">Repaired 3D Print Model</metadata>
-  <metadata name="Application">Zero-Upload 3D Print Mesh Repairer</metadata>
+  <metadata name="Application">MeshDoc (https://www.meshdoc.de)</metadata>
   <resources>
     <object id="1" type="model">
       <mesh>
         <vertices>
-${verticesXml}        </vertices>
+`, ...vParts, `        </vertices>
         <triangles>
-${trianglesXml}        </triangles>
+`, ...tParts, `        </triangles>
       </mesh>
     </object>
   </resources>
   <build>
     <item objectid="1" />
   </build>
-</model>`;
+</model>`], { type: 'application/xml' });
 
     const contentTypesXml = `<?xml version="1.0" encoding="UTF-8"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -187,35 +208,25 @@ ${trianglesXml}        </triangles>
   <Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" />
 </Relationships>`;
 
-    // Check if JSZip is loaded on window
-    if (window.JSZip) {
-      const zip = new window.JSZip();
-      zip.file('[Content_Types].xml', contentTypesXml);
-      zip.file('_rels/.rels', relsXml);
-      zip.file('3D/3dmodel.model', modelXml);
-      return await zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.ms-package.3dmanufacturing-3dmodel+xml' });
-    } else {
-      // Fallback to XML Model file Blob
-      return new Blob([modelXml], { type: 'application/xml' });
-    }
+    const JSZip = await loadJSZip();
+    const zip = new JSZip();
+    zip.file('[Content_Types].xml', contentTypesXml);
+    zip.file('_rels/.rels', relsXml);
+    zip.file('3D/3dmodel.model', modelXml);
+    return await zip.generateAsync({
+      type: 'blob',
+      mimeType: 'application/vnd.ms-package.3dmanufacturing-3dmodel+xml',
+      compression: 'DEFLATE',
+      compressionOptions: { level: 6 }
+    });
   }
 
   /**
    * Trigger local browser file download
    * @param {Blob|ArrayBuffer|string} content
-   * @param {string} filename
-   * @param {string} mimeType
    */
   static downloadFile(content, filename, mimeType = 'application/octet-stream') {
-    let blob;
-    if (content instanceof Blob) {
-      blob = content;
-    } else if (content instanceof ArrayBuffer) {
-      blob = new Blob([content], { type: mimeType });
-    } else {
-      blob = new Blob([content], { type: mimeType });
-    }
-
+    const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -223,7 +234,6 @@ ${trianglesXml}        </triangles>
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   }
 }

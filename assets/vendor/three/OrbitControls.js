@@ -877,15 +877,27 @@ class OrbitControls extends EventDispatcher {
 
 		}
 
+		let dollyRotateLock = null, drStart = null;
+
 		function handleTouchStartDollyPan( event ) {
 
-			if ( scope.enableZoom ) handleTouchStartDolly( event );
+			dollyRotateLock = null;
+			drStart = twoFingerMetrics( event );
 
-			if ( scope.enablePan ) handleTouchStartPan( event );
+		}
+
+		// two fingers: a gesture is either rotating or zooming, never both (zoom stays a deliberate pinch)
+		function twoFingerMetrics( event ) {
+
+			const p2 = getSecondPointerPosition( event );
+			return { d: Math.hypot( event.pageX - p2.x, event.pageY - p2.y ), x: 0.5 * ( event.pageX + p2.x ), y: 0.5 * ( event.pageY + p2.y ) };
 
 		}
 
 		function handleTouchStartDollyRotate( event ) {
+
+			dollyRotateLock = null;
+			drStart = twoFingerMetrics( event );
 
 			if ( scope.enableZoom ) handleTouchStartDolly( event );
 
@@ -973,17 +985,36 @@ class OrbitControls extends EventDispatcher {
 
 		function handleTouchMoveDollyPan( event ) {
 
-			if ( scope.enableZoom ) handleTouchMoveDolly( event );
+			// two fingers only zoom (pinch); the model is turned with one finger, never panned by accident.
+			// A second finger that merely touches (thumb, palm) must not zoom: the fingers have to move apart / together first.
+			if ( dollyRotateLock === null && drStart ) {
 
-			if ( scope.enablePan ) handleTouchMovePan( event );
+				const m = twoFingerMetrics( event );
+				const dDist = Math.abs( m.d - drStart.d ), dMid = Math.hypot( m.x - drStart.x, m.y - drStart.y );
+				if ( dDist < 16 && dMid < 16 ) return;
+				dollyRotateLock = dDist > dMid ? 'zoom' : 'ignore';
+				if ( dollyRotateLock === 'zoom' ) handleTouchStartDolly( event );   // measure from here: no jump
+
+			}
+
+			if ( dollyRotateLock === 'zoom' && scope.enableZoom ) handleTouchMoveDolly( event );
 
 		}
 
 		function handleTouchMoveDollyRotate( event ) {
 
-			if ( scope.enableZoom ) handleTouchMoveDolly( event );
+			if ( dollyRotateLock === null && drStart ) {
 
-			if ( scope.enableRotate ) handleTouchMoveRotate( event );
+				const m = twoFingerMetrics( event );
+				const dDist = Math.abs( m.d - drStart.d ), dMid = Math.hypot( m.x - drStart.x, m.y - drStart.y );
+				if ( Math.max( dDist, dMid ) < 10 ) return;   // dead zone: not clear yet what the fingers are doing
+				dollyRotateLock = dDist > dMid * 1.5 ? 'zoom' : 'rotate';
+
+			}
+
+			if ( dollyRotateLock === 'zoom' && scope.enableZoom ) handleTouchMoveDolly( event );
+
+			if ( dollyRotateLock === 'rotate' && scope.enableRotate ) handleTouchMoveRotate( event );
 
 		}
 

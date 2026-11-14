@@ -23,5 +23,5 @@
 
 ## Optional
 
-- [Legal Notice](https://www.meshdoc.de/): Provider identification and legal information.
-- [Privacy Policy](https://www.meshdoc.de/): 100% local processing guarantee with zero server uploads.
+- [Legal Notice](https://www.meshdoc.de/impressum.html): Provider identification and legal information.
+- [Privacy Policy](https://www.meshdoc.de/datenschutz.html): 100% local processing guarantee with zero server uploads.

@@ -1,4 +1,4 @@
-import { I18n } from './i18n.js';
+import { I18n } from './i18n.js?v=2.0.0';
 
 export class ContactFormHandler {
   constructor() {
@@ -24,6 +24,11 @@ export class ContactFormHandler {
     });
   }
 
+  isLocalDev() {
+    const h = window.location.hostname;
+    return h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || window.location.protocol === 'file:';
+  }
+
   showAlert(msg, type = 'info') {
     const alertBox = document.getElementById('contactFormAlert');
     if (!alertBox) return;
@@ -38,7 +43,8 @@ export class ContactFormHandler {
     }
 
     alertBox.className = `contact-form-alert ${type}`;
-    alertBox.innerHTML = `${iconSvg}<div style="flex: 1; font-weight: 600;">${msg}</div>`;
+    alertBox.innerHTML = `${iconSvg}<div style="flex: 1; font-weight: 600;"></div>`;
+    alertBox.lastElementChild.textContent = msg;
     alertBox.style.display = 'flex';
 
     // Scroll modal dialog to top so alert is immediately in view
@@ -130,7 +136,7 @@ export class ContactFormHandler {
         contact_hp: hp
       };
 
-      const response = await fetch('contact.php', {
+      const response = await fetch('/contact.php', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -159,8 +165,8 @@ export class ContactFormHandler {
       } else if (response.status === 429) {
         this.showAlert(I18n.t('toastContactWait'), 'error');
       } else {
-        // Fallback for local development environments (e.g. Python http.server which returns 501 or 405)
-        if (response.status === 404 || response.status === 405 || response.status === 501) {
+        // Local development only (e.g. python http.server has no PHP): simulate success there, never on the live site
+        if (this.isLocalDev() && (response.status === 404 || response.status === 405 || response.status === 501)) {
           this.lastSubmitTime = now;
           this.showAlert(I18n.t('toastContactSent'), 'success');
           this.form.reset();
@@ -173,15 +179,19 @@ export class ContactFormHandler {
         }
       }
     } catch (err) {
-      console.warn('Network notice during contact submission:', err);
-      // Fallback for offline / static environment
-      this.lastSubmitTime = now;
-      this.showAlert(I18n.t('toastContactSent'), 'success');
-      this.form.reset();
-      setTimeout(() => {
-        window.closeModal?.('modalContact');
-        this.hideAlert();
-      }, 2500);
+      console.warn('Network error during contact submission:', err);
+      if (this.isLocalDev()) {
+        this.lastSubmitTime = now;
+        this.showAlert(I18n.t('toastContactSent'), 'success');
+        this.form.reset();
+        setTimeout(() => {
+          window.closeModal?.('modalContact');
+          this.hideAlert();
+        }, 2500);
+      } else {
+        // Live site: never pretend the message was sent
+        this.showAlert(I18n.t('toastContactError'), 'error');
+      }
     } finally {
       if (this.submitBtn) {
         this.submitBtn.disabled = false;
