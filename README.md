@@ -5,106 +5,89 @@
 [![Zero-Upload](https://img.shields.io/badge/Privacy-Zero--Upload-green.svg?style=flat-square)](https://www.meshdoc.de/)
 
 <p align="center">
-  <img src="og-image.jpg" alt="MeshDoc: 3D-Netze prüfen und reparieren" width="100%" />
+  <img src="og-image.jpg" alt="MeshDoc: check and repair 3D meshes" width="100%" />
 </p>
 
-3D-Netze im Browser prüfen, reparieren und für den Druck vorbereiten. Alles läuft lokal. Deine Dateien verlassen den Rechner nie.
+Check, repair and prepare 3D meshes for printing in your browser. Everything runs locally. Your files never leave your computer.
 
-Online: [meshdoc.de](https://www.meshdoc.de/) | English: [meshdoc.de/en](https://www.meshdoc.de/en/)
+Live tool: [meshdoc.de](https://www.meshdoc.de/) (German) | [meshdoc.de/en](https://www.meshdoc.de/en/) (English)
 
-## Was MeshDoc kann
+## What MeshDoc does
 
-- **Prüfen:** offene Kanten, Non-Manifold, entartete Dreiecke, invertierte Normalen, Volumen, Fläche, Überhänge, Wandstärke, Selbstüberschneidung.
-- **Reparieren:** Löcher schließen, Normalen ausrichten, Vertices verschweißen, Selbstüberschneidung lokal beheben.
-- **Bearbeiten:** Teile auswählen, verschieben, löschen oder vereinigen. Skalieren (auch mm in Zoll), Maßkorrektur, Aushöhlen, Wandstärke verstärken, Bohren, Glätten, Dezimieren, Spiegeln, Auto ausrichten.
-- **Messen:** Längen entlang Kante und Kontur, Radien, Durchmesser, Innenmaße in der Schichtansicht.
-- **Teilen (Beta):** Große Modelle fürs kleine Druckbett schneiden. Ebene in beliebigem Winkel, Vorschläge oder von Hand. Gerade Schnitte rasten auf der nächsten Wandfläche ein, damit am Stoß keine Stufe entsteht. Verbinder: Eckverbindung, Dübel, Einpressmuttern, Zapfen und Loch, Überlappung, Nut und Feder, Schnapper, Zinken.
-- **Exportieren:** Binär-STL, ASCII-STL, 3MF, OBJ. Dazu ein PDF-Änderungsbericht mit jedem Bearbeitungsschritt.
+- **Check:** open edges, non-manifold edges, degenerate triangles, flipped normals, volume, surface area, overhangs, wall thickness, self-intersection.
+- **Repair:** close holes, orient normals, weld vertices, fix self-intersections locally.
+- **Edit:** select, move, delete or merge parts. Scale (including mm to inch), size correction, hollow, thicken walls, drill, smooth, decimate, mirror, auto orient.
+- **Measure:** lengths along edges and contours, radii, diameters, inner sizes in the layer view.
+- **Split (beta):** cut large models to fit a small print bed. Planes at any angle, suggestions or hand placed. Straight cuts snap onto the nearest wall face, so the printed parts have no step at the seam. Joints: corner joint, dowels, heat inserts, pegs and holes, lap joint, tongue and groove, snap, dovetail.
+- **Filament estimate:** weight in grams and length in meters for PLA, PETG, ABS, TPU, PC and nylon, with adjustable infill.
+- **Export:** binary STL, ASCII STL, 3MF, OBJ. A PDF change report lists every editing step.
 
-Der Export enthält immer den aktuellen, bearbeiteten Stand. Reine Anzeigen, Vorschauen und Regler ändern den Export nicht.
+The export always contains the current edited state. Previews, overlays and sliders never change it.
 
-## Datenschutz
+## Privacy
 
-- Kein Upload. Die Verarbeitung läuft vollständig im Browser.
-- Keine fremden Server, keine CDNs, keine Google Fonts. Alle Bibliotheken liegen unter `assets/vendor/`.
-- Das einzige Backend ist `contact.php` für das Kontaktformular. Es hat einen Honeypot gegen Spam und eine Begrenzung pro IP (1 Anfrage je 10 Sekunden, 5 je Stunde).
-- Filament-Rechner: Gewicht in Gramm und Länge in Metern für PLA, PETG, ABS, TPU, PC und Nylon, mit einstellbarer Füllung.
+- No upload. All processing runs in the browser.
+- No third party servers, no CDNs, no Google Fonts. All libraries are self hosted in `assets/vendor/`.
+- The only backend is `contact.php` for the contact form. It has a honeypot against spam and a limit per IP (1 request per 10 seconds, 5 per hour).
 
-## Technik
+## Tech
 
-- Reines JavaScript mit nativen ES-Modulen. Kein Build-Schritt für die App selbst.
-- [Three.js](https://threejs.org/) für die Ansicht, [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh) für Strahlenabfragen, [Manifold](https://github.com/elalish/manifold) (WebAssembly) für boolesche Operationen, JSZip für 3MF.
-- Zweisprachig (Deutsch und Englisch) über `assets/js/i18n-de.js` und `assets/js/i18n-en.js`.
-- Auslieferung über Apache. Die Datei `.htaccess` setzt Sicherheits-Header, MIME-Typen und Caching.
+- Plain JavaScript with native ES modules. No build step for the app itself.
+- [Three.js](https://threejs.org/) for the viewport, [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh) for ray queries, [Manifold](https://github.com/elalish/manifold) (WebAssembly) for boolean operations, JSZip for 3MF.
+- Bilingual (German and English) through `assets/js/i18n-de.js` and `assets/js/i18n-en.js`.
+- Served by Apache. The `.htaccess` file sets security headers, MIME types and caching.
 
-## Aufbau
+## Layout
 
-| Pfad | Inhalt |
+| Path | Content |
 |---|---|
-| `index.html`, `en/`, `split/`, `en/split/` | Die vier Seiten (Reparatur und Teilen, Deutsch und Englisch) |
-| `assets/js/` | App-Module, Werkzeuge und Worker |
+| `index.html`, `en/`, `split/`, `en/split/` | The four pages (repair and split, German and English) |
+| `assets/js/` | App modules, tools and workers |
 | `assets/css/` | Styles |
-| `assets/vendor/` | Selbst gehostete Bibliotheken |
-| `wissen/`, `anleitungen/` | Ratgeber und Anleitungen |
-| `scripts/` | Build- und Prüfskripte |
-| `tests/` | Engine-Tests und Smoke-Test |
-| `version.txt` | Build-Nummer |
+| `assets/vendor/` | Self hosted libraries |
+| `wissen/`, `anleitungen/` | Guides and how-tos |
+| `scripts/` | Build and check scripts |
+| `tests/` | Engine tests and smoke test |
+| `version.txt` | Build number |
 
-## Lokal testen
+## Run locally
 
 ```bash
 python3 serve_local.py   # http://127.0.0.1:8080/
 ```
 
-Weitere Hinweise stehen in `LOKAL-TESTEN.md`.
+More notes are in `LOKAL-TESTEN.md` (German).
 
-Nach Änderungen an Seiten oder Texten:
+After changing pages or texts:
 
 ```bash
-node scripts/build_pages.mjs      # erzeugt die Seiten en/, split/ und en/split/
-python3 scripts/check_build.py    # prüft Versions-Tokens und Build-Nummer
-python3 tests/smoke.py            # Smoke-Test (Server auf Port 8080 nötig)
+node scripts/build_pages.mjs      # generates en/, split/ and en/split/ pages
+python3 scripts/check_build.py    # checks version tokens and build number
+python3 tests/smoke.py            # smoke test (needs a server on port 8080)
 ```
 
-## Änderungen einspielen (ZIP)
+## Updating the repo with a ZIP
 
-Änderungen kommen als ZIP mit den geänderten Dateien samt Ordnerstruktur.
+Changes arrive as a ZIP with the changed files and their folder structure.
 
-1. ZIP im Browser in den Ordner `incoming/` hochladen und committen.
-2. Die GitHub Action `ZIP entpacken` (`.github/workflows/unzip.yml`) entpackt sie an die richtigen Stellen, committet als `zip-bot` und löscht die ZIP.
-3. Mehrere ZIPs werden nach Namen sortiert nacheinander entpackt. Gleichnamige Dateien werden überschrieben, gelöscht wird nichts.
+1. Upload the ZIP to the `incoming/` folder in the browser and commit.
+2. The GitHub Action `ZIP entpacken` (`.github/workflows/unzip.yml`) unpacks it to the right places, commits as `zip-bot` and deletes the ZIP.
+3. Several ZIPs are unpacked one after another, sorted by name. Files with the same name are overwritten. Nothing is deleted.
 
-Der Stand der Seite steht in `version.txt`. Die Action prüft die Pfade und schreibt nie nach `.git`, `.github` oder `incoming`.
+The current state is in `version.txt`. The action checks the paths and never writes to `.git`, `.github` or `incoming`.
 
-## Veröffentlichen
+## Deployment
 
-Die Seite läuft auf Hetzner Webhosting mit Apache. Das Repo ist die Quelle, der Server wird getrennt befüllt:
+The site runs on Hetzner web hosting with Apache. The repo is the source, the server is filled separately:
 
-1. Per SFTP (konsoleH oder VPS) alle Dateien in das Hauptverzeichnis der Domain legen, zum Beispiel `public_html/`.
-2. `.htaccess` mit hochladen. Sie setzt Sicherheits-Header, CSP (mit `wasm-unsafe-eval` für Manifold), MIME-Typen, Caching und die Weiterleitung auf `https://www.meshdoc.de/`.
-3. `contact.php` läuft ohne weitere Einrichtung.
+1. Upload all files by SFTP (konsoleH or VPS) into the document root of the domain, for example `public_html/`.
+2. Upload `.htaccess` too. It sets security headers, the CSP (with `wasm-unsafe-eval` for Manifold), MIME types, caching and the redirect to `https://www.meshdoc.de/`.
+3. `contact.php` works without further setup.
 
-Die Action im Repo aktualisiert nur GitHub, nicht den Server.
+The action in this repo only updates GitHub, not the server.
 
-## Lizenz
+## License
 
-MeshDoc ist quelloffen einsehbar, aber nicht frei. Du darfst es privat und gewerblich benutzen, um Modelle zu prüfen und zu reparieren. Kopieren, erneutes Veröffentlichen und Weitergabe sind nicht erlaubt. Maßgeblich ist der Text in [LICENSE](LICENSE).
+MeshDoc is source available, but not free software. You may use it for personal and commercial work to inspect and repair models. Copying, republishing and redistribution are not allowed. The text in [LICENSE](LICENSE) is binding.
 
 Copyright (c) 2026 Sven Harzer, [svender3d.de](https://www.svender3d.de)
-
----
-
-# MeshDoc (English)
-
-Check, repair and prepare 3D meshes for printing in your browser. Everything runs locally. Your files never leave your computer.
-
-- **Check:** open edges, non-manifold, degenerate triangles, flipped normals, volume, area, overhangs, wall thickness, self-intersection.
-- **Repair:** close holes, orient normals, weld vertices, fix self-intersections locally.
-- **Edit:** select, move, delete or merge parts. Scale, size correction, hollow, thicken walls, drill, smooth, decimate, mirror, auto orient.
-- **Measure:** lengths along edges and contours, radii, diameters, inner sizes in the layer view.
-- **Split (beta):** cut models and rejoin them with connectors.
-- **Export:** binary STL, ASCII STL, 3MF, OBJ, plus a PDF change report.
-
-No upload, no third party servers, no CDNs. Run it locally with `python3 serve_local.py`.
-
-The source is viewable, but the software is not free to copy or redistribute. See [LICENSE](LICENSE).
