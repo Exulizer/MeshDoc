@@ -1,1 +1,52 @@
+name: ZIP entpacken
 
+on:
+  push:
+    paths:
+      - 'incoming/*.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: unzip
+  cancel-in-progress: false
+
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: ZIPs entpacken
+        run: |
+          shopt -s nullglob
+          zips=(incoming/*.zip)
+          if [ ${#zips[@]} -eq 0 ]; then
+            echo "Keine ZIP in incoming/"
+            exit 0
+          fi
+          for z in "${zips[@]}"; do
+            echo "Entpacke $z"
+            # Pfade pruefen: keine absoluten Pfade, kein .., nichts in .git, .github oder incoming
+            if unzip -Z1 "$z" | grep -E '(^/|(^|/)\.\.(/|$)|^\.git(/|$)|^\.github(/|$)|^incoming(/|$))'; then
+              echo "Unerlaubte Pfade in $z, abgebrochen"
+              exit 1
+            fi
+            unzip -o -q "$z" -d .
+            git rm -q --cached -- "$z" || true
+            rm -f -- "$z"
+          done
+
+      - name: Committen
+        run: |
+          git config user.name "zip-bot"
+          git config user.email "zip-bot@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Keine Aenderungen"
+          else
+            git commit -m "Update per ZIP"
+            git push
+          fi
